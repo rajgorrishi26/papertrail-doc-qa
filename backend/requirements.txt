@@ -1,0 +1,31 @@
+# ============================================================================
+# PaperTrail backend + worker dependencies
+# Pinned loosely (major versions) — reproducibility without lock-file churn.
+# ============================================================================
+
+# Web framework + ASGI server
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30
+
+# Postgres access: sync pool; async callers wrap it with to_thread
+# (one code path shared by FastAPI and the Celery worker — see app/db/gateway.py)
+psycopg[binary,pool]>=3.2,<4
+
+# Background jobs (Redis as broker — see docker-compose.yml)
+celery[redis]>=5.4,<6
+
+# Redis client — used by the health route (and Celery internals)
+redis>=5.0,<6
+
+# Settings loaded from environment / .env (see app/core/config.py)
+pydantic-settings>=2.4
+
+# File-upload parsing (used from M1: PDF uploads)
+python-multipart>=0.0.9
+
+# HTTP client for OpenRouter calls (used from M3: chat/embeddings/reranker)
+httpx>=0.27
+
+# PDF understanding engine — extraction, tables, OCR (M1)
+# Heavy (pulls PyTorch). Installed now so the image builds once.
+docling>=2.15

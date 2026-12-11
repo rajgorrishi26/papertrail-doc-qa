@@ -1,0 +1,104 @@
+# ============================================================================
+# PaperTrail — M0 project skeleton (spec: docs/spec/02-architecture.md)
+#
+# Startup order is enforced by health conditions:
+#   postgres (healthy) → flyway (migrations, one-shot) → backend / worker / frontend
+#
+# Daily commands (run from the project root):
+#   docker compose up -d --build   # start everything (rebuilds changed images)
+#   docker compose ps              # which services are running / healthy
+#   docker compose logs -f backend # follow the backend's logs
+#   docker compose down            # stop everything (data survives in volumes)
+# ============================================================================
+
+name: papertrail
+
+services:
+  # --- The database: Postgres 17 with the pgvector extension preinstalled ---
+  postgres:
+    image: pgvector/pgvector:pg17
+    env_file: .env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5432:5432"                # bridge for pgAdmin on the host (dev convenience)
+    volumes:
+      - pgdata:/var/lib/postgresql/data   # data survives `compose down`
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # --- One-shot migration runner: builds/updates the schema, then exits ---
+  # Reads ./db/flyway.conf (placeholders filled from .env via env_file).
+  flyway:
+    image: flyway/flyway:10
+    command: migrate
+    env_file: .env
+    volumes:
+      - ./db/migrations:/flyway/sql:ro
+      - ./db/flyway.conf:/flyway/conf/flyway.conf:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # --- The job queue broker (Celery talks to it; M1 uses it for page jobs) ---
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # --- The API server (FastAPI). Shares one image with the worker below. ---
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    env_file: .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./storage:/app/storage     # uploaded PDFs + extracted files persist
+    depends_on:
+      postgres:
+        condition: service_healthy
+      flyway:
+        condition: service_completed_successfully   # wait for migrations!
+      redis:
+        condition: service_healthy
+
+  # --- The background worker. SAME image as backend, different command. ---
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: celery -A worker.celery_app worker --loglevel=info
+    env_file: .env
+    volumes:
+      - ./storage:/app/storage
+      - model-cache:/app/.cache    # Docling / AI model downloads persist here
+    depends_on:
+      flyway:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # --- The web frontend (Next.js) ---
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_URL: http://backend:8000   # server-side calls go through the compose network
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:          # database files
+  model-cache:     # AI model downloads (survive restarts — no re-downloading)

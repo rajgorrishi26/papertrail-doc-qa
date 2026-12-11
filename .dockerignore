@@ -1,0 +1,30 @@
+# ============================================================================
+# Docker build context exclusions — keep secrets and heavy artifacts out of
+# image builds. The build context is the repo root (see docker-compose.yml).
+# ============================================================================
+
+# Secrets — never bake these into an image layer
+.env
+.env.*
+
+# Git and editor noise
+.git
+.idea
+.vscode
+
+# Node / Next.js (frontend has its own build inside its container)
+**/node_modules
+**/.next
+frontend/.next
+
+# Application storage (volumes handle persistence at runtime)
+storage
+pgdata
+redisdata
+
+# Local caches and logs
+**/__pycache__
+**/*.pyc
+**/*.log
+models
+*.pt
