@@ -24,7 +24,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Dependencies first (this layer is cached — code changes don't re-install)
+# Dependencies first (this layer is cached — code changes don't re-install).
+#
+# STEP 1 of 2: install PyTorch's CPU wheel explicitly (~200MB).
+# Why: docling depends on torch, and a plain "pip install docling" pulls the
+# default CUDA/GPU bundle (~2.5GB+). Our containers have no GPU and no need
+# for it — the CPU wheel is ~10x smaller and functionally identical for us.
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+
+# STEP 2 of 2: everything else. pip sees torch already installed and keeps it.
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
