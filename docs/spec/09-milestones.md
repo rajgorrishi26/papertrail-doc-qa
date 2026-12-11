@@ -3,8 +3,9 @@
 Each milestone has a definition of done. Do not start the next milestone until every box is checked. Boxes are ticked only when demonstrably true against the spec files.
 
 ## M0 — Project skeleton
-- [ ] Repo layout: `backend/` (FastAPI), `worker/` (Celery), `frontend/` (Next.js), `docs/`, `docker-compose.yml`, `.env.example`.
+- [ ] Repo layout: `backend/` (FastAPI), `worker/` (Celery), `frontend/` (Next.js), `db/` (Flyway migrations), `docs/`, `docker-compose.yml`, `.env.example`.
 - [ ] `docker compose up` starts Postgres (+pgvector ext), Redis, backend, worker, frontend; all healthy.
+- [ ] Flyway one-shot container applies migrations on startup: `V__` schema first, then `R__` functions/procedures; backend/worker wait for it.
 - [ ] `.env.example` includes `JWT_SECRET`, admin seed credentials, and token lifetimes.
 - [ ] `GET /api/health` returns OK from inside compose network.
 - Maps to: 02, 03 (migrations run on start).

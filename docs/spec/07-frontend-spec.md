@@ -72,6 +72,28 @@ Split layout: left = chat (50%), right = PDF viewer (50%). Optional doc filter d
 - Button "Run evaluation suite" → progress → results table: question, category, pass/fail, detail.
 - Serves Deliverable 3 visibly.
 
+## File structure & rules (Next.js App Router)
+
+```
+frontend/
+├── app/                    # one folder per screen: (auth)/login|register — public;
+│                           # (app)/ = guarded: page (library), qa/[documentId], stats, eval, admin
+├── components/             # library/ (UploadZone, DocumentCard, DocumentDetails),
+│                           # qa/ (ChatPane, MessageBubble, CitationChip, EvidencePanel,
+│                           #      RefusalBubble, PdfViewer), eval/, ui/ (atoms)
+├── hooks/                  # useAuth, useDocuments (3s polling while processing),
+│                           # useQueryStream (consumes the SSE event order)
+├── lib/                    # ⭐ api.ts — THE single fetch wrapper (attaches JWT, auto-refresh
+│                           #   on 401, retry once, redirect on refresh failure);
+│                           #   sse.ts (manual stream reader — EventSource can't POST);
+│                           #   citations.ts (parse [n] markers); highlight.ts (bbox→pixel math)
+└── types/api.d.ts          # TS mirror of spec 04 — contract drift becomes a compile error
+```
+
+Rules:
+- Routes are thin → components render from hooks → only `lib/api.ts` touches `fetch`. Same discipline as the backend (routes → services → gateway).
+- `types/api.d.ts` changes only after spec 04 changes — spec-first applies to the frontend too.
+
 ## Design rules
 
 - Tailwind; dark-friendly default theme; status colors: green ready, amber partial, red failed, gray queued, blue processing.

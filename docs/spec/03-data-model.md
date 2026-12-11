@@ -7,6 +7,8 @@ Extension: `CREATE EXTENSION IF NOT EXISTS vector;`
 - **Primary key:** `<table_singular>_id` — e.g. `documents.document_id`, `chunks.chunk_id`, `query_logs.query_log_id`. A bare `id` is forbidden.
 - **PK type:** `BIGINT GENERATED ALWAYS AS IDENTITY` on every table — small, fast, index-friendly for our insert-heavy pipeline. (If the app is ever deployed publicly, add a random public token only on externally-shared rows — documents, query_logs — instead of paying the UUID tax on all rows.)
 - **Foreign key:** named exactly after the referenced PK and also `bigint` — FK to `documents` is always `document_id`; FK to `tables` is always `table_id`. Role-prefixed exception: an FK to `users` may take its role name — `owner_id` (references `users.user_id`) when the meaning is ownership rather than generic user reference.
+- **Functions & procedures:** reads are functions named `fn_<domain>_<action>` (e.g., `fn_documents_list`); writes are procedures named `sp_<domain>_<action>` (e.g., `sp_documents_create`). The Python gateway `execute_query(kind, name, params)` is their only caller — no SQL anywhere else.
+- **Migrations (Flyway):** `db/migrations/V<n>__*.sql` = versioned schema, immutable once committed (corrections go in a new V-file); `R__*.sql` = repeatable functions/procedures, re-run automatically when the file's checksum changes. Applied by a one-shot Flyway container on startup.
 - **Mandatory timestamp trio on every table:**
   - `created_at timestamptz NOT NULL DEFAULT now()` — set once on insert.
   - `updated_at timestamptz NOT NULL DEFAULT now()` — refreshed on every modification.

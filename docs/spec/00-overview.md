@@ -25,6 +25,7 @@ Rationale and trade-offs live in `ARCHITECTURE.md` (project root, deliverable).
 |---|---|
 | Backend | Python + FastAPI |
 | Database | Postgres + pgvector (vectors) + tsvector (keyword search) |
+| Data access | psycopg pool + `execute_query(kind, name, params)` gateway — no ORM; Flyway-managed functions/procedures |
 | Extraction | Docling (text, tables, figures, OCR fallback, page+bbox provenance) |
 | AI | OpenRouter free-tier models (chat + a vision model for scanned/chart pages) |
 | Embeddings | Local `sentence-transformers` (free, no rate limit) |
@@ -41,6 +42,8 @@ Rationale and trade-offs live in `ARCHITECTURE.md` (project root, deliverable).
 - AI provider: user's **OpenRouter** account (free models, rate-limit aware).
 - **Full auth system** (users, JWT + refresh tokens with theft detection, ownership scoping, admin role, password reset) — added by user decision, beyond assignment scope; scheduled as milestone M1A.
 - **Metadata-filtered retrieval — considered and declined** by user decision: no metadata label column, no filter-first rule, no confidence floor. Retrieval searches all active documents (scope = ownership + current version + not soft-deleted). Revisit only if the corpus grows large.
+- **Data access: no ORM** — reads via `fn_*` Postgres functions, writes via `sp_*` procedures, single gateway `execute_query(kind, name, params)` called only by services; Flyway versions schema (`V__`) and logic (`R__` repeatable).
+- **Single monorepo** (`papertrail-doc-qa`): `backend/`, `worker/`, `frontend/`, `db/`, `docs/` as siblings — FE↔BE decoupled by the HTTP contract (04) only; splitting into separate repos later stays a mechanical chore.
 
 ## Spec file map
 

@@ -63,6 +63,30 @@
 - Refresh tokens: random opaque strings, hashed at rest, rotated on every use; presenting a revoked token revokes the user's entire token family (theft detection).
 - Password reset: single-use hashed token, 30-minute life; dev mode surfaces it in the response (no email service locally).
 
+## Repository layout (single monorepo)
+
+```
+papertrail-doc-qa/
+├── backend/        # FastAPI app — routes (thin) → services (logic) → db gateway
+├── worker/         # Celery + ingestion tasks (imports backend.app.db.gateway)
+├── frontend/       # Next.js + Tailwind + PDF.js
+├── db/             # Flyway: migrations/V__*.sql (schema) + R__*.sql (functions/procedures)
+├── docs/spec/      # this blueprint
+└── docker-compose.yml
+```
+
+One repo, one clone, one `docker compose up`. FE and BE share no code — the HTTP contract (04) is their only coupling, so splitting into separate repos later is a mechanical chore, not a redesign.
+
+## Data access (no ORM — decided)
+
+- Business code never hand-writes SQL. The single entry point is the gateway: `execute_query(kind, name, params)` (`backend/app/db/gateway.py`, psycopg connection pool in `pool.py`).
+  - `kind="read"` → `SELECT * FROM fn_name(param…)`
+  - `kind="write"` → `CALL sp_name(param…)`
+- Reads are Postgres **functions** (`fn_<domain>_<action>`); writes are **procedures** (`sp_<domain>_<action>`, transaction control inside the procedure).
+- **Only services call the gateway** — routes stay thin (validate → call service → shape response); the worker uses the same gateway.
+- Business *thinking* (question routing, OpenRouter calls, verification) stays in Python services; the DB owns its *data operations* — including `fn_chunks_search` (vector + keyword search) which lives next to the data it searches.
+- Flyway runs as a one-shot container after Postgres is healthy, before backend/worker start: fresh clone → `docker compose up` → database fully built, zero manual steps.
+
 ## Concurrency & scaling notes (feeds ARCHITECTURE.md)
 
 - Ingestion units are per-page jobs on Redis; workers are stateless — run 1 or 8, no code change.
