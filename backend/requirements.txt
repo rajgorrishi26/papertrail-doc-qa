@@ -14,8 +14,10 @@ psycopg[binary,pool]>=3.2,<4
 # Background jobs (Redis as broker — see docker-compose.yml)
 celery[redis]>=5.4,<6
 
-# Redis client — used by the health route (and Celery internals)
-redis>=5.0,<6
+# Redis client — used by the health route.
+# >= 6.1 required: Celery's Redis transport (kombu) refuses 5.x with
+# "Redis transport requires redis-py versions 6.1.0 or later".
+redis>=6.1,<7
 
 # Settings loaded from environment / .env (see app/core/config.py)
 pydantic-settings>=2.4

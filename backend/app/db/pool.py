@@ -25,6 +25,18 @@ def init_pool() -> None:
     )
 
 
+def get_pool() -> ConnectionPool:
+    """Return the live pool.
+
+    Always call this at USE time (never import the `pool` variable directly —
+    importing the name captures its value at import time, which is None
+    before startup; that exact bug caused the first 500 on /api/health).
+    """
+    if pool is None:
+        raise RuntimeError("DB pool not initialized — init_pool() runs at app startup")
+    return pool
+
+
 def close_pool() -> None:
     """Close every connection. Called once at application shutdown."""
     global pool

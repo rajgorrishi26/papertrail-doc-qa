@@ -16,7 +16,7 @@ import asyncio
 import re
 from typing import Any
 
-from app.db.pool import pool
+from app.db import pool as pool_module
 
 # Object names may only be lowercase letters, digits, underscores.
 _SAFE_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -56,9 +56,9 @@ def execute_query(kind: str, name: str, params: dict[str, Any] | None = None):
     params = params or {}
     sql = _build_call(kind, name, params)
 
-    # pool.connection() borrows a pooled connection and returns it after the
-    # block; the transaction commits on a clean exit, rolls back on error.
-    with pool.connection() as conn:
+    # get_pool() fetches the live singleton at call time (never capture the
+    # pool variable at import time — it is None until startup).
+    with pool_module.get_pool().connection() as conn:
         with conn.cursor() as cur:
             cur.execute(sql, params)
             if cur.description is None:
