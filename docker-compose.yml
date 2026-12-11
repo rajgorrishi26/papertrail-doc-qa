@@ -23,7 +23,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "5432:5432"                # bridge for pgAdmin on the host (dev convenience)
+      - "5433:5432"   # host 5433 → container 5432.
+                      # WHY 5433: a native Windows PostgreSQL 18 service already
+                      # occupies host port 5432 — connections to 5432 race between
+                      # the two servers. 5433 is unambiguously ours.
     volumes:
       - pgdata:/var/lib/postgresql/data   # data survives `compose down`
     healthcheck:
