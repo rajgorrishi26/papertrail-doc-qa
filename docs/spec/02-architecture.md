@@ -28,14 +28,14 @@
 │  └─ citations         │      │      figures + bbox + provenance)   │
 └───────▲───────────────┘      │   2. OCR fallback if scanned        │
         │ results              │   3. Store chunk/tables/cells       │
-        │                      │   4. Embed chunk (local model)      │
+        │                      │   4. Embed chunks (OpenRouter, batched) │
         │                      │   5. Mark unit done/failed          │
         │                      └────────┬────────────────────────────┘
         │                               │ paced requests (RPM limit)
         │                      ┌────────▼────────────┐
         └──────────────────────┤  OpenRouter (free)  │
-   chat draft + verification   │  chat model +       │
-                               │  vision model       │
+   chat draft + verification   │  chat + vision      │
+                               │  embed + rerank     │
                                └─────────────────────┘
 ```
 
@@ -49,7 +49,7 @@
 
 1. **Router** (rule-based, no LLM): numeric/comparison/aggregation pattern → table path; narrative → text path; low confidence → both.
 2. **Table path:** LLM (OpenRouter) translates the question into a read-only SQL query over a restricted view of `table_cells`; validated (SELECT only, LIMIT enforced) and executed; results carry cell → table → page provenance.
-3. **Text path:** top-k by vector similarity (pgvector) + top-k by keyword rank (tsvector), merged (Reciprocal Rank Fusion), k ≈ 8 chunks.
+3. **Text path:** vector top-20 (pgvector) + keyword top-20 (tsvector) → Reciprocal Rank Fusion → **reranker model (OpenRouter)** → keep top 8 chunks.
 4. **Context assembly:** evidence items are labeled with their provenance ids.
 5. **Draft:** OpenRouter chat model streams an answer that must cite `[doc, page, table/region]` per claim, strictly from evidence.
 6. **Verification:** each citation is checked against stored evidence (numbers must match cited cells/tables; claims must be supported by the cited chunk). Unverifiable claims are removed.

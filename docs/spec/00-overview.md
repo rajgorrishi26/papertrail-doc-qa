@@ -27,8 +27,8 @@ Rationale and trade-offs live in `ARCHITECTURE.md` (project root, deliverable).
 | Database | Postgres + pgvector (vectors) + tsvector (keyword search) |
 | Data access | psycopg pool + `execute_query(kind, name, params)` gateway — no ORM; Flyway-managed functions/procedures |
 | Extraction | Docling (text, tables, figures, OCR fallback, page+bbox provenance) |
-| AI | OpenRouter free-tier models (chat + a vision model for scanned/chart pages) |
-| Embeddings | Local `sentence-transformers` (free, no rate limit) |
+| AI (all via OpenRouter) | free-tier models: chat + vision (one VL model), embeddings, reranker — model ids in `.env` |
+| Embeddings | OpenRouter embedding model — batched per page, paced, never re-embedded unless page content changed |
 | Background jobs | Celery + Redis |
 | Frontend | Next.js + Tailwind + PDF.js (react-pdf) |
 | Streaming | SSE |
@@ -62,3 +62,4 @@ Rationale and trade-offs live in `ARCHITECTURE.md` (project root, deliverable).
 - Free-tier APIs only; all requests are rate-limit aware and logged.
 - Nothing is ever silently dropped: every parse problem becomes a visible flag.
 - No code feature ships unless its spec item is checked.
+- Code style: readable first, clever never — no code dumps. Write deliberately; optimize only where it matters (measured hot paths), and say so in a comment. Every file opens with a one-line job description; comments explain why.

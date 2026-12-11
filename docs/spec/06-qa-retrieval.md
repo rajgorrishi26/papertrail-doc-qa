@@ -19,9 +19,9 @@ Ownership first: evidence gathering only considers documents owned by the curren
 3. Result cells are grouped by table; each group keeps `doc_id, page_number, table_id, table_title, markdown`.
 
 **Text path**
-1. Vector search: top 10 chunks by cosine similarity on the question's embedding.
-2. Keyword search: top 10 by ts_rank.
-3. Merge via Reciprocal Rank Fusion → keep top 8 chunks.
+1. Vector search: top 20 chunks by cosine similarity on the question's embedding.
+2. Keyword search: top 20 by ts_rank.
+3. Merge via Reciprocal Rank Fusion → **rerank via the reranker model (OpenRouter)** → keep top 8 chunks.
 4. Each evidence item: chunk content + doc, page, bbox, kind.
 
 ## Step 3 — Answer drafting (OpenRouter, streaming)

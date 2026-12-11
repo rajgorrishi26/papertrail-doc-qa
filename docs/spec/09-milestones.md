@@ -13,7 +13,7 @@ Each milestone has a definition of done. Do not start the next milestone until e
 ## M1 — Ingestion happy path
 - [ ] Upload endpoint stores PDF, detects pages, creates per-page units, enqueues jobs.
 - [ ] Worker runs Docling per page; prose chunks + tables + table_cells + figures stored with provenance (doc, page, bbox).
-- [ ] Chunks embedded locally; IVFFlat + GIN indexes live.
+- [ ] Chunks embedded via OpenRouter (batched, paced); IVFFlat + GIN indexes live.
 - [ ] A 10-page EDGAR 10-K processes end-to-end to `ready`.
 - Maps to: 05 steps 1–4.
 
@@ -38,7 +38,7 @@ Each milestone has a definition of done. Do not start the next milestone until e
 ## M3 — Retrieval + Q&A backend
 - [ ] Router classifies table/text/both (unit-tested on ≥10 sample questions).
 - [ ] Table path: validated read-only SQL over cells; provenance returned.
-- [ ] Text path: pgvector + tsvector with RRF merge, top-8.
+- [ ] Text path: pgvector + tsvector → RRF merge → reranker (OpenRouter) → top-8.
 - [ ] OpenRouter streaming draft with citation markers; refusal protocol implemented.
 - [ ] Verification pass drops/repairs unverifiable claims; `query_logs` + `citations` written.
 - [ ] SSE contract per 04 works end-to-end (curl-testable).
@@ -74,6 +74,24 @@ Each milestone has a definition of done. Do not start the next milestone until e
 - [ ] `README.md`: setup (docker compose up), env vars (OpenRouter key, RPM/TPM limits), how to run the eval suite.
 - [ ] Full walkthrough from clean clone → upload → ask → citation click works.
 - Maps to: Deliverable 2 + 1.
+
+## Development workflow (agreed with user)
+
+**Branches**
+- `main` — stable only: project skeleton + milestone merges. Every commit here is tested and working.
+- `develop` — all development happens here; created from `main` right after the skeleton lands.
+
+**Commits**
+- One feature = one commit: written, tested, verified working. Untested code is never committed.
+- Message format: `feat(scope): …` / `fix(scope): …` / `docs: …` / `test: …` — readable as the project's story (`git log` = progress report).
+- At each milestone's end: merge `develop` → `main`, push to GitHub.
+
+**Code style**
+- Readable first, clever never — no one-liners that need decoding; no code dumps.
+- Deliberate, smart code: optimize only measured hot paths (vector search, highlight math, streaming) and justify the optimization in a comment.
+- Comments explain WHY; every file opens with a one-line description of its job.
+- One responsibility per file: thin routes, focused services, small components.
+- User reviews at every milestone boundary; anything beyond the spec is asked, never decided silently.
 
 ## Milestone order rationale
 
