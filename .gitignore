@@ -1,0 +1,50 @@
+# ---- Secrets / environment ----
+.env
+.env.*
+!.env.example
+
+# ---- Python (backend + worker) ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# ---- Node / Next.js (frontend) ----
+node_modules/
+.next/
+out/
+.turbo/
+npm-debug.log*
+yarn-error.log*
+
+# ---- Application storage (uploaded PDFs, extracted figures, versioned files) ----
+storage/
+!storage/.gitkeep
+
+# ---- Local model / cache artifacts (Docling, sentence-transformers) ----
+models/
+*.pt
+*.onnx
+.cache/
+
+# ---- Docker volumes ----
+pgdata/
+redisdata/
+
+# ---- OS / editor noise ----
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+
+# ---- Logs ----
+*.log
+logs/

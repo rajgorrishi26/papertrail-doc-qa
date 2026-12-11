@@ -1,0 +1,79 @@
+# 09 — Milestones (build order)
+
+Each milestone has a definition of done. Do not start the next milestone until every box is checked. Boxes are ticked only when demonstrably true against the spec files.
+
+## M0 — Project skeleton
+- [ ] Repo layout: `backend/` (FastAPI), `worker/` (Celery), `frontend/` (Next.js), `docs/`, `docker-compose.yml`, `.env.example`.
+- [ ] `docker compose up` starts Postgres (+pgvector ext), Redis, backend, worker, frontend; all healthy.
+- [ ] `.env.example` includes `JWT_SECRET`, admin seed credentials, and token lifetimes.
+- [ ] `GET /api/health` returns OK from inside compose network.
+- Maps to: 02, 03 (migrations run on start).
+
+## M1 — Ingestion happy path
+- [ ] Upload endpoint stores PDF, detects pages, creates per-page units, enqueues jobs.
+- [ ] Worker runs Docling per page; prose chunks + tables + table_cells + figures stored with provenance (doc, page, bbox).
+- [ ] Chunks embedded locally; IVFFlat + GIN indexes live.
+- [ ] A 10-page EDGAR 10-K processes end-to-end to `ready`.
+- Maps to: 05 steps 1–4.
+
+## M1A — Authentication & ownership (added by decision, beyond assignment scope)
+- [ ] Migrations: `users`, `refresh_tokens`, `password_resets`; `owner_id` added to `documents` and `query_logs`.
+- [ ] Register / login / refresh / logout / logout-all / me endpoints working; JWT guard active on all non-auth endpoints.
+- [ ] Refresh rotation with theft detection: reuse of a revoked token revokes the user's whole token family (tested).
+- [ ] Password reset flow (dev-mode token display) works end-to-end.
+- [ ] Owner scoping proven: user B cannot list, fetch, query, update, retry, or delete user A's documents (automated test).
+- [ ] Admin seeded via env; can list users, change roles, deactivate; global stats view behind `?all=true`.
+- Maps to: 01 FR5, 03 (users tables + ownership rule), 04 (auth endpoints), 07 (Screen 0).
+
+## M2 — Fault tolerance + update flow
+- [ ] Forced failure test: kill worker mid-document → status shows partial progress; restart/resume completes only remaining pages.
+- [ ] Retry endpoint re-runs only failed units; attempts/backoff enforced (max 3).
+- [ ] Duplicate guard: identical file (even renamed) → 409, zero processing.
+- [ ] Update flow: upload new version → only changed pages reprocess (diff by page_hash); unchanged content reused; removed pages marked; old content soft-deleted (excluded from active queries, kept for citation history); spanning-table neighbor rule works.
+- [ ] Rate limiter paced OpenRouter/vision calls; 429 → backoff, no lost pages.
+- [ ] Split-table merge attempt + warning rows exist for all 5 warning kinds (at least in tests).
+- Maps to: 05 fully, 03 (versions, duplicate guard), 04 (update endpoint), FR1, NFR1, NFR2.
+
+## M3 — Retrieval + Q&A backend
+- [ ] Router classifies table/text/both (unit-tested on ≥10 sample questions).
+- [ ] Table path: validated read-only SQL over cells; provenance returned.
+- [ ] Text path: pgvector + tsvector with RRF merge, top-8.
+- [ ] OpenRouter streaming draft with citation markers; refusal protocol implemented.
+- [ ] Verification pass drops/repairs unverifiable claims; `query_logs` + `citations` written.
+- [ ] SSE contract per 04 works end-to-end (curl-testable).
+- Maps to: 06, FR3.
+
+## M4 — Frontend: library
+- [ ] Upload + document cards with live status, progress, badges.
+- [ ] Details view: page statuses, tables preview, warnings, stats.
+- [ ] Retry button functional.
+- Maps to: 07 screen 1, FR4 (library half).
+
+## M5 — Frontend: Q&A workspace
+- [ ] Split-screen with streaming chat and PDF.js viewer.
+- [ ] Evidence panel + route badge states.
+- [ ] Citation chips clickable → page jump + bbox highlight overlay.
+- [ ] Refusal styling; history loads.
+- Maps to: 07 screen 2, FR4 (Q&A half).
+
+## M6 — Stats + evaluation screens
+- [ ] `/stats` shows per-document and global metrics.
+- [ ] `/stats` and library are owner-scoped; admin can toggle a global view (`?all=true`).
+- [ ] `/eval` runs the suite and renders pass/fail with details.
+- Maps to: 07 screens 3–4, NFR1.
+
+## M7 — Corpus + evaluation suite
+- [ ] 5–15 documents uploaded across EDGAR + PubTabNet + DocVQA; all reach ready/partial with reasons logged.
+- [ ] 12 eval questions seeded with ground-truth `expected_facts` read manually from the PDFs.
+- [ ] Suite green: A 3/3, B 3/3, C 3/3, D 3/3 (traps mandatory).
+- Maps to: 08, Deliverable 3.
+
+## M8 — Documentation & polish
+- [ ] `ARCHITECTURE.md` (root): storage/retrieval trade-offs with failure modes, checkpointing/retry, citation verification, scalability notes.
+- [ ] `README.md`: setup (docker compose up), env vars (OpenRouter key, RPM/TPM limits), how to run the eval suite.
+- [ ] Full walkthrough from clean clone → upload → ask → citation click works.
+- Maps to: Deliverable 2 + 1.
+
+## Milestone order rationale
+
+Extraction (M1) is the highest-risk layer — it is deliberately early. Fault tolerance (M2) before Q&A because checkpointing shapes the data model usage. Backend Q&A (M3) before frontend so the UI consumes a stable contract.

@@ -1,0 +1,79 @@
+# 07 — Frontend Spec (Next.js + Tailwind + PDF.js)
+
+## Screen 0 — Auth (`/login`, `/register`)
+
+- Register form: email, full name, password (+ confirmation). Login form: email + password.
+- Errors shown inline: wrong password (`401`), duplicate email (`409`), deactivated account (`403`).
+- API client attaches the access token automatically; on `401` it silently calls `/auth/refresh` and retries once; on refresh failure → redirect to `/login`.
+- Header shows the user's name, role badge, **Logout**, and **Logout everywhere**.
+- **Admin page (`/admin`)**: user list with role and active toggles (admin only).
+
+**Acceptance**
+- [ ] Unauthenticated visit to any screen redirects to `/login`.
+- [ ] Expired access token refreshes without user-visible interruption.
+- [ ] User B cannot open user A's document URLs (`404`/`403`) and sees only their own library, history, and stats.
+- [ ] Logout invalidates the session immediately; logout-everywhere kills all sessions.
+
+## Screen 1 — Document Library (`/`)
+
+Layout: header + upload zone + document grid/list.
+
+**Upload zone**
+- Drag-and-drop + click-to-browse, PDF only (client-side check + server validation).
+- On success → card appears immediately with `queued`.
+
+**Document card (each)**
+- Filename, source badge (EDGAR / PubTabNet / DocVQA).
+- Status chip: `Queued` / `Processing 12/50` (live via polling every 3s while processing) / `Ready` / `Partial` / `Failed`.
+- Progress bar while processing.
+- Badges: `⚠ 2 warnings`, `1 page failed`.
+- Actions: **Open Q&A**, **Update** (upload a new version of this document — shows "N pages changed" diff result), **Retry** (visible when failed units exist), **Details** (expands: page-level statuses, extracted tables list with markdown preview, warnings list with kind + page + message, tokens/seconds stats).
+
+**Acceptance**
+- [ ] Upload → status appears instantly; progress updates without page reload.
+- [ ] Retry processes only failed pages (pages_done count does not reset).
+- [ ] Warnings are visible with human-readable messages.
+- [ ] Extracted tables viewable as markdown/grid.
+
+## Screen 2 — Q&A Workspace (`/qa/{document_id?}`)
+
+Split layout: left = chat (50%), right = PDF viewer (50%). Optional doc filter dropdown (all documents vs one).
+
+**Left pane — chat**
+- Input box + send; Enter submits.
+- States shown in order: route badge (`Table lookup` / `Text search` / `Both`) → "Reviewing N sources…" (evidence arrived) → streaming answer text.
+- Inline citation chips rendered from `[n]` markers: `[ReportA.pdf · p.45 · Table 3]` — clickable.
+- Refusal renders in a distinct neutral style with the standard message; no citation chips.
+- Prior questions load from history.
+
+**Right pane — PDF.js viewer**
+- Renders the original PDF via `GET /documents/{id}/file`.
+- Page navigation (prev/next, jump-to-page input).
+- Highlight overlay: absolutely-positioned semi-transparent rectangles computed from citation bbox coordinates (scaled to rendered page size).
+
+**Citation click behavior**
+1. Switch viewer document to the cited doc (if needed).
+2. Jump to cited page.
+3. Draw bbox rectangle(s) (table bbox or chunk bbox); fade after ~3s or until next click.
+
+**Acceptance**
+- [ ] Answer streams token-by-token (no full-block wait).
+- [ ] Clicking a citation jumps pages and highlights the exact region/table.
+- [ ] Refusals are clearly styled and contain no citation chips.
+- [ ] Evidence panel shows which sources were consulted before generation.
+
+## Screen 3 — Stats (`/stats`, optional but planned)
+
+- Table per document: tokens, seconds, failed pages, warnings.
+- Global cards: total queries, refusal rate, avg latency, tokens/day.
+
+## Screen 4 — Evaluation (`/eval`)
+
+- Button "Run evaluation suite" → progress → results table: question, category, pass/fail, detail.
+- Serves Deliverable 3 visibly.
+
+## Design rules
+
+- Tailwind; dark-friendly default theme; status colors: green ready, amber partial, red failed, gray queued, blue processing.
+- All API access via a typed client module; SSE parsing isolated in one utility.
+- Mobile: split view collapses to tabs (chat / document).
