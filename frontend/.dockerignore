@@ -1,0 +1,4 @@
+# Keep heavy/generated folders out of the frontend build context
+node_modules
+.next
+*.log
