@@ -6,7 +6,6 @@
     "dev": "next dev",
     "prebuild": "node scripts/copy-pdf-worker.js",
     "build": "next build",
-    "postinstall": "node scripts/copy-pdf-worker.js",
     "start": "next start"
   },
   "dependencies": {

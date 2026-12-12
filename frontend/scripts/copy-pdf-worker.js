@@ -6,12 +6,14 @@
 // file, react-pdf falls back to fake-worker (main-thread parsing — slow and
 // warning-noisy). Webpack-plugin and import.meta.url tricks fight Next's
 // build; serving the worker from /public is the boring, reliable option.
-// Runs automatically: postinstall (after npm install in the Docker image)
-// and prebuild (before `next build`), so the file is always fresh.
+// Runs automatically: prebuild (before `next build`) — when the full source
+// tree is present. It must NOT run on postinstall: Docker's dependency layer
+// installs node_modules BEFORE copying the source, so scripts/ doesn't exist
+// yet at that stage and the hook fails with MODULE_NOT_FOUND (live build
+// failure — that's why postinstall was removed).
 //
 // Tolerant on purpose: if pdfjs-dist isn't installed yet (bare checkout),
-// exit 0 — the postinstall of react-pdf itself will have placed the file,
-// and npm invokes this script in an order we can't fully control.
+// exit 0 — prebuild runs again inside the image build with everything present.
 
 const fs = require("fs");
 const path = require("path");
