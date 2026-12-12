@@ -56,13 +56,15 @@ $$;
 --
 -- Claimable = 'pending', 'failed' with attempts left, OR a 'processing'
 -- unit whose LEASE expired. The lease (15 min >> any sane page extraction)
--- rescues pages whose worker died mid-extraction: without it the unit sits
--- 'processing' forever — nobody owns it, and M2's retry endpoint can't
--- rescue it either (processing is neither pending nor failed). SAFETY: a
--- live claim is never stolen (real extractions finish well inside the
--- lease), and even the pathological stolen-while-running case is harmless —
--- sp_ingestion_store_page is idempotent, so the second write replaces the
--- first: wasted work, zero corruption.
+-- rescues pages whose worker died mid-extraction — but it only makes the
+-- unit CLAIMABLE: actual recovery still needs a task delivery, i.e. M2's
+-- retry endpoint or an operator re-dispatch (a dead worker delivers nothing
+-- by itself). NOTE: lease reclaims can push attempts past 3 — recovery is
+-- not a retry; the attempts cap governs 'failed'-status retries only.
+-- SAFETY: a live claim is never stolen (real extractions finish well inside
+-- the lease), and even the pathological stolen-while-running case is
+-- harmless — sp_ingestion_store_page is idempotent, so the second write
+-- replaces the first: wasted work, zero corruption.
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE PROCEDURE sp_ingestion_claim_unit(
     p_document_id bigint,

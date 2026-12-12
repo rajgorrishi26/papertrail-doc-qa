@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PaperTrail — UI Mockups for Review (M4/M5 preview)</title>
+<style>
+  /* ============================================================
+     PaperTrail UI mockups — review copy (not the real app).
+     Every screen below mirrors docs/spec/07-frontend-spec.md.
+     Give feedback per numbered screen.
+     ============================================================ */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background:#0b0f14; color:#e6edf3; font-family:'Segoe UI',Arial,sans-serif; padding:24px; }
+  h1 { font-size:26px; margin-bottom:4px; }
+  .sub { color:#8b949e; margin-bottom:28px; }
+  .screen { border:1px solid #1f2730; border-radius:12px; margin-bottom:40px; overflow:hidden; background:#0d1117; }
+  .screen-label { background:#161c24; padding:10px 16px; font-size:13px; color:#58a6ff; border-bottom:1px solid #1f2730; }
+  .screen-label b { color:#e6edf3; }
+  /* shared bits */
+  .header { display:flex; justify-content:space-between; align-items:center; padding:14px 20px; border-bottom:1px solid #1f2730; background:#0d1117; }
+  .logo { font-weight:700; font-size:16px; }
+  .badge { font-size:11px; padding:2px 8px; border-radius:10px; display:inline-block; }
+  .chip-queued { background:#30363d; color:#adbac7; }
+  .chip-processing { background:#1d3a8a44; color:#58a6ff; border:1px solid #1f6feb; }
+  .chip-ready { background:#123528; color:#3fb950; border:1px solid #238636; }
+  .chip-partial { background:#3d2e00; color:#d29922; border:1px solid #9e6a03; }
+  .chip-failed { background:#3d1414; color:#f85149; border:1px solid #da3633; }
+  .btn { font-size:12px; padding:6px 12px; border-radius:6px; border:1px solid #30363d; background:#21262d; color:#e6edf3; cursor:pointer; }
+  .btn.primary { background:#1f6feb; border-color:#1f6feb; }
+  .btn.danger { background:#da3633; border-color:#da3633; color:#fff; }
+  .progress { height:6px; background:#21262d; border-radius:4px; overflow:hidden; margin:6px 0; }
+  .progress > div { height:100%; background:#1f6feb; }
+  .warn { font-size:11px; color:#d29922; }
+  .muted { color:#8b949e; font-size:12px; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th { text-align:left; color:#8b949e; padding:8px 10px; border-bottom:1px solid #30363d; }
+  td { padding:8px 10px; border-bottom:1px solid #161c24; }
+
+  /* ---------- Screen 0: Auth ---------- */
+  .auth { display:flex; min-height:340px; }
+  .auth-left { flex:1; padding:40px; display:flex; flex-direction:column; justify-content:center; background:#0d1117; }
+  .auth-left h2 { font-size:22px; margin-bottom:8px; }
+  .auth-right { width:380px; background:#11161c; padding:36px; border-left:1px solid #1f2730; }
+  .field { margin-bottom:14px; }
+  .field label { display:block; font-size:12px; color:#8b949e; margin-bottom:5px; }
+  .field input { width:100%; padding:9px 12px; background:#0d1117; border:1px solid #30363d; border-radius:6px; color:#e6edf3; font-size:13px; }
+
+  /* ---------- Screen 1: Library ---------- */
+  .lib { padding:20px; }
+  .dropzone { border:2px dashed #30363d; border-radius:10px; padding:26px; text-align:center; color:#8b949e; margin-bottom:20px; }
+  .dropzone b { color:#58a6ff; }
+  .cards { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  .card { background:#11161c; border:1px solid #1f2730; border-radius:10px; padding:16px; }
+  .card-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+  .card-name { font-weight:600; font-size:14px; }
+  .src { font-size:10px; color:#8b949e; border:1px solid #30363d; padding:1px 6px; border-radius:8px; margin-left:6px; }
+  .card-actions { display:flex; gap:8px; margin-top:12px; }
+  .warnbox { margin-top:10px; background:#161b22; border-left:3px solid #d29922; padding:8px 10px; font-size:11px; color:#d29922; border-radius:4px; }
+
+  /* ---------- Screen 2: Q&A workspace ---------- */
+  .qa { display:flex; min-height:460px; }
+  .chat { width:50%; border-right:1px solid #1f2730; display:flex; flex-direction:column; }
+  .chat-head { padding:10px 16px; border-bottom:1px solid #1f2730; display:flex; gap:8px; align-items:center; }
+  .messages { flex:1; padding:16px; overflow-y:auto; display:flex; flex-direction:column; gap:14px; }
+  .q { align-self:flex-end; background:#1f6feb33; border:1px solid #1f6feb; padding:10px 14px; border-radius:10px 10px 2px 10px; max-width:85%; font-size:13px; }
+  .a { align-self:flex-start; background:#11161c; border:1px solid #1f2730; padding:12px 14px; border-radius:2px 10px 10px 10px; max-width:92%; font-size:13px; line-height:1.55; }
+  .cite { display:inline-block; background:#132a44; color:#58a6ff; border:1px solid #1f6feb; font-size:11px; padding:1px 7px; border-radius:8px; margin:0 2px; cursor:pointer; }
+  .refusal { border:1px solid #9e6a03; background:#3d2e0033; padding:12px 14px; border-radius:8px; font-size:13px; color:#d29922; }
+  .evidence { font-size:11px; color:#8b949e; background:#0d1117; border:1px solid #1f2730; border-radius:6px; padding:8px 10px; margin-bottom:10px; }
+  .route { font-size:11px; color:#a371f7; border:1px solid #a371f7; padding:1px 8px; border-radius:8px; }
+  .chat-input { border-top:1px solid #1f2730; padding:12px 16px; display:flex; gap:8px; }
+  .chat-input input { flex:1; padding:9px 12px; background:#0d1117; border:1px solid #30363d; border-radius:6px; color:#e6edf3; font-size:13px; }
+  .viewer { width:50%; background:#161b22; display:flex; flex-direction:column; }
+  .viewer-head { padding:10px 16px; border-bottom:1px solid #1f2730; display:flex; justify-content:space-between; align-items:center; font-size:12px; }
+  .pdf-page { margin:20px auto; width:75%; aspect-ratio:1/1.3; background:#fff; border-radius:4px; position:relative; box-shadow:0 4px 18px #00000066; padding:34px; color:#1a1a1a; font-size:11px; }
+  .pdf-page .line { height:7px; background:#d8dee6; border-radius:3px; margin-bottom:7px; }
+  .hl-table { position:absolute; left:9%; top:44%; width:82%; height:26%; background:#1f6feb33; border:2px solid #1f6feb; border-radius:3px; }
+  .hl-label { position:absolute; left:9%; top:41%; font-size:10px; color:#fff; background:#1f6feb; padding:1px 6px; border-radius:3px; }
+
+  /* ---------- Screens 3/4 ---------- */
+  .stats { padding:20px; }
+  .stat-cards { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:18px; }
+  .stat { background:#11161c; border:1px solid #1f2730; border-radius:10px; padding:14px; }
+  .stat .n { font-size:20px; font-weight:700; }
+  .stat .l { font-size:11px; color:#8b949e; }
+  .pass { color:#3fb950; font-weight:600; }
+  .fail { color:#f85149; font-weight:600; }
+</style>
+</head>
+<body>
+
+<h1>📜 PaperTrail — UI Mockups</h1>
+<div class="sub">Review copy for docs/spec/07-frontend-spec.md — give feedback per numbered screen. Dark theme · Tailwind-style · real implementation follows in M4/M5.</div>
+
+<!-- ================= SCREEN 0 ================= -->
+<div class="screen">
+  <div class="screen-label">SCREEN 0 — Login / Register <b>(M1A)</b></div>
+  <div class="auth">
+    <div class="auth-left">
+      <h2>📜 PaperTrail</h2>
+      <div class="muted">Every answer comes with receipts —<br>citation-verified Q&A over your documents.</div>
+    </div>
+    <div class="auth-right">
+      <div class="field"><label>Email</label><input value="rishi@papertrail.local"></div>
+      <div class="field"><label>Password</label><input type="password" value="••••••••••"></div>
+      <button class="btn primary" style="width:100%">Sign in</button>
+      <div class="muted" style="margin-top:12px">No account? <span style="color:#58a6ff">Register</span> · <span style="color:#58a6ff">Forgot password?</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= SCREEN 1 ================= -->
+<div class="screen">
+  <div class="screen-label">SCREEN 1 — Document Library <b>(M4)</b> — upload zone + live cards + retry + warnings</div>
+  <div class="header"><span class="logo">📜 PaperTrail</span><span class="muted">Documents · <span style="color:#58a6ff">Q&A</span> · Stats · Eval</span></div>
+  <div class="lib">
+    <div class="dropzone">⬆ Drag & drop PDFs here, or <b>browse files</b> — multi-page supported (up to 100 MB)</div>
+    <div class="cards">
+      <!-- ready -->
+      <div class="card">
+        <div class="card-top"><span><span class="card-name">10k_2023.pdf</span><span class="src">EDGAR</span></span><span class="badge chip-ready">Ready</span></div>
+        <div class="muted">50 pages · v1 · 4 tables extracted · 214 chunks</div>
+        <div class="card-actions">
+          <button class="btn primary">Open Q&A</button>
+          <button class="btn">Update</button>
+          <button class="btn">Details</button>
+        </div>
+      </div>
+      <!-- processing -->
+      <div class="card">
+        <div class="card-top"><span><span class="card-name">annual2022.pdf</span><span class="src">EDGAR</span></span><span class="badge chip-processing">Processing 12/50</span></div>
+        <div class="progress"><div style="width:24%"></div></div>
+        <div class="muted">Extracting page 12 — Docling · tables found: 2</div>
+        <div class="card-actions"><button class="btn">Details</button></div>
+      </div>
+      <!-- partial -->
+      <div class="card">
+        <div class="card-top"><span><span class="card-name">pubtab_p12.pdf</span><span class="src">PUBTABNET</span></span><span class="badge chip-partial">Partial</span></div>
+        <div class="muted">24 pages · 1 page failed · 2 warnings</div>
+        <div class="warnbox">⚠ Table on p.12–13 couldn't be fully stitched · ⚠ OCR confidence low on p.19</div>
+        <div class="card-actions">
+          <button class="btn primary">Open Q&A</button>
+          <button class="btn">🔄 Retry failed pages</button>
+          <button class="btn">Update</button>
+        </div>
+      </div>
+      <!-- queued -->
+      <div class="card">
+        <div class="card-top"><span><span class="card-name">scan_form.pdf</span><span class="src">DOCVQA</span></span><span class="badge chip-queued">Queued</span></div>
+        <div class="muted">3 pages · waiting for worker</div>
+        <div class="card-actions"><button class="btn">Details</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= SCREEN 2 ================= -->
+<div class="screen">
+  <div class="screen-label">SCREEN 2 — Q&A Workspace <b>(M5)</b> — streaming answer + citations ▸ live PDF viewer with highlight</div>
+  <div class="qa">
+    <div class="chat">
+      <div class="chat-head"><span class="route">Table lookup</span><span class="muted">scope: all documents</span></div>
+      <div class="messages">
+        <div class="q">Compare R&D spending across 2021 and 2022 for the three companies.</div>
+        <div class="evidence">Reviewing 6 sources · route: table + text</div>
+        <div class="a">
+          R&D spending across the three companies grew in both years:
+          Company A: <b>$12.3M → $15.1M</b> <span class="cite">ReportA.pdf · p.45 · Table 3</span>,
+          Company B: <b>$8.0M → $9.4M</b> <span class="cite">ReportB.pdf · p.38 · Table 2</span>,
+          Company C: <b>$22.1M → $25.6M</b> <span class="cite">ReportC.pdf · p.12 · Table 1</span>.
+          All three grew 15–23% year over year.
+        </div>
+        <div class="q" style="border-color:#9e6a03;background:#3d2e0033;">What was Company D's carbon footprint?</div>
+        <div class="refusal">⚠ The uploaded documents do not contain this information. I can only answer from the files in your library — Company D was never uploaded.</div>
+      </div>
+      <div class="chat-input"><input value="Ask a question about your documents…"><button class="btn primary">Ask</button></div>
+    </div>
+    <div class="viewer">
+      <div class="viewer-head"><span>📄 ReportA.pdf — page 45 / 50</span><span>◀ 45 ▶ · jump: [ 45 ]</span></div>
+      <div class="pdf-page">
+        <div class="line" style="width:55%"></div>
+        <div class="line" style="width:80%"></div>
+        <div class="line" style="width:72%"></div>
+        <div style="height:120px"></div>
+        <div class="hl-label">TABLE 3 · Operating Expenses</div>
+        <div class="hl-table"></div>
+        <div style="position:absolute; left:10%; top:47%; width:78%; font-size:10px;">
+          <div style="display:flex; gap:8px; border-bottom:1px solid #999; padding:4px 0;"><b style="width:33%">Company</b><b style="width:33%">2021</b><b style="width:33%">2022</b></div>
+          <div style="display:flex; gap:8px; padding:4px 0;"><span style="width:33%">Company A</span><span style="width:33%">12.3</span><span style="width:33%">15.1</span></div>
+          <div style="display:flex; gap:8px; padding:4px 0;"><span style="width:33%">Company B</span><span style="width:33%">8.0</span><span style="width:33%">9.4</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= SCREENS 3+4 ================= -->
+<div class="screen">
+  <div class="screen-label">SCREEN 3 — Stats <b>(M6)</b> + SCREEN 4 — Evaluation suite <b>(M7)</b></div>
+  <div class="stats">
+    <div class="stat-cards">
+      <div class="stat"><div class="n">6</div><div class="l">Documents</div></div>
+      <div class="stat"><div class="n">38</div><div class="l">Questions asked</div></div>
+      <div class="stat"><div class="n">14%</div><div class="l">Refusal rate (traps refused ✅)</div></div>
+      <div class="stat"><div class="n">41k</div><div class="l">Tokens used (free tier)</div></div>
+    </div>
+    <table>
+      <tr><th>Question</th><th>Category</th><th>Route</th><th>Verdict</th></tr>
+      <tr><td>Compare R&D 2021 vs 2022 (3 companies)</td><td>cross_doc</td><td>tables</td><td class="pass">PASS</td></tr>
+      <tr><td>Revenue of Company A in 2022</td><td>numeric_lookup</td><td>tables</td><td class="pass">PASS</td></tr>
+      <tr><td>What supply-chain risks were disclosed?</td><td>narrative</td><td>text</td><td class="pass">PASS</td></tr>
+      <tr><td>Company D carbon footprint</td><td>trap 🪤</td><td>both → empty</td><td class="pass">REFUSED ✅</td></tr>
+      <tr><td>CEO salary 2019</td><td>trap 🪤</td><td>both → empty</td><td class="pass">REFUSED ✅</td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="muted" style="text-align:center; margin-top:-10px">
+  Feedback? Tell me per screen number — changes go into docs/spec/07 before M4/M5 build the real thing.
+</div>
+
+</body>
+</html>
