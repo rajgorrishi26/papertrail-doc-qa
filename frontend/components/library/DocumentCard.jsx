@@ -132,15 +132,14 @@ export default function DocumentCard({ document: doc, onRetry, retrying, version
             Update
           </button>
           {hasFailedPages && (
-            // RETRY GOES LIVE IN M2 (POST /api/documents/{id}/retry doesn't
-            // exist yet): until then it's a placeholder — remove `disabled`
-            // (restore disabled={retrying}) in the M2 commit; handleRetry
-            // below stays wired so that flip is one line.
+            // RETRY IS LIVE (M2): re-enqueues failed units with a fresh attempt
+            // budget AND recovers rate-limited documents (the designated
+            // stuck-page recovery path — spec 09 note).
             <button
               type="button"
               className="btn"
-              disabled
-              title="Retry failed pages — arrives in M2"
+              disabled={retrying}
+              title="Retry failed pages / resume rate-limited processing"
               onClick={handleRetry}
             >
               Retry failed

@@ -27,7 +27,7 @@ Layout: header + upload zone + document grid/list.
 - Status chip: `Queued` / `Processing 12/50` (live via polling every 3s while processing) / `Ready` / `Partial` / `Failed`.
 - Progress bar while processing.
 - Badges: `⚠ 2 warnings`, `1 page failed`.
-- Actions: **Open Q&A**, **Update** (upload a new version of this document — shows "N pages changed" diff result), **Retry** (visible when failed units exist), **Details** (expands: page-level statuses, extracted tables list with markdown preview, warnings list with kind + page + message, tokens/seconds stats).
+- Actions: **Open Q&A**, **Update** (upload a new version of this document — shows "N pages changed" diff result), **Retry** (LIVE — re-enqueues failed units with a fresh budget AND resumes rate-limited documents), **Details** (expands: page-level statuses, extracted tables list with markdown preview, warnings list with kind + page + message, tokens/seconds stats).
 
 **Acceptance**
 - [ ] Upload → status appears instantly; progress updates without page reload. (Design language v2: progress is conveyed by the chip's "x/y" — no per-row progress bars.)

@@ -31,7 +31,7 @@ Runs AFTER M6 and BEFORE M7, so the evaluation suite is written with tokens from
 
 ## M2 — Fault tolerance + update flow
 - [ ] Forced failure test: kill worker mid-document → status shows partial progress; restart/resume completes only remaining pages.
-- [ ] Retry endpoint re-runs only failed units; attempts/backoff enforced (max 3). NOTE: the retry endpoint is ALSO the designated recovery path for the "pending unit with no queued message" window (worker died between fail_unit commit and Celery retry publish — documented in R__sp_ingestion.sql).
+- [x] Retry endpoint **LIVE**: re-enqueues failed units (attempts reset — manual override) + resumes rate-limited documents; card flips on dispatch; the pre-staged DocumentCard flip applied (the button is enabled). Owner-scoping lands with M1A. NOTE: the retry endpoint is ALSO the designated recovery path for the "pending unit with no queued message" window (worker died between fail_unit commit and Celery retry publish — documented in R__sp_ingestion.sql).
 - [ ] Duplicate guard: identical file (even renamed) → 409, zero processing.
 - [ ] Update flow: upload new version → only changed pages reprocess (diff by page_hash); unchanged content reused; removed pages marked; old content soft-deleted (excluded from active queries, kept for citation history); spanning-table neighbor rule works.
 - [ ] Rate limiter paced OpenRouter/vision calls; 429 → backoff, no lost pages.

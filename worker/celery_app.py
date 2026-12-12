@@ -25,11 +25,11 @@ celery_app = Celery(
     # the DB is the source of truth, not Celery's result backend.
     include=[
         "worker.tasks.process_page",
-        "worker.tasks.resume_rate_limited",
     ],
 )
 
-# Conservative defaults; tuning notes live in spec 05 (rate limits / backoff).
+# NO AUTO-RETRY / NO AUTO-RESUME (user decision): rate-limited documents stay
+# paused until the user presses Retry — the manual resume is the only path.
 celery_app.conf.update(
     task_acks_late=True,        # a crashed worker re-delivers its ticket — checkpointing
     worker_prefetch_multiplier=1,  # take one ticket at a time; fair + resumable

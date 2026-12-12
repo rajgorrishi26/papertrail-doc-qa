@@ -45,7 +45,7 @@ Worker, per page job:
 
 - All OpenRouter calls go through a token-bucket limiter (RPM/TPM from env config).
 - HTTP 429 or timeout → retryable error → backoff; the page job survives.
-- **Daily-cap circuit breaker (M3-F2.6):** a 429 with `X-RateLimit-Remaining: 0` is NOT retried — the worker pauses the whole document (`status = 'rate_limited'`, a PAUSE never an error), records the 429 on the tripped unit, leaves remaining units pending, and a celery-beat wake every 15 minutes auto-resumes them when the budget window resets. Manual Retry remains the immediate kick.
+- **Daily-cap circuit breaker (M3-F2.6):** a 429 with `X-RateLimit-Remaining: 0` is NOT retried — the worker pauses the whole document (`status = 'rate_limited'`, a PAUSE never an error), records the 429 on the tripped unit, and leaves remaining units pending. **NO auto-resume (user decision):** the document waits for the user's manual **Retry** (the library button / the retry endpoint) — the only resume path.
 - Vision model is used only when a page is scanned or has figures needing description — this minimizes API usage.
 - Embeddings go through OpenRouter (`nemotron-3.5-embed-1b:free`): all chunks of a page are embedded in ONE batched request, and a page is embedded again only when its content hash actually changed (version-diff reuse).
 - Per-page token/time usage is accumulated into `documents` (and logged).
