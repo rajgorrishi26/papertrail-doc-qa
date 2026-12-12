@@ -63,8 +63,7 @@ All responses JSON unless noted. Errors: see envelope above (`status:"error"` + 
 - Adds: page-level statuses, extracted tables (id, title, status, dimensions, markdown), warnings (kind, page, message), figures count.
 
 ### POST /documents/{id}/retry
-- Re-enqueues only `pending`/`failed` units. Response `202`: `{ "requeued": 3 }`
-- Error `409` if document is currently processing.
+- Re-enqueues `failed` units (attempts reset — manual retry = fresh budget) and recovers stuck `processing` units (expired lease); already-`pending` units are re-dispatched but not double-counted. Response `202`: `{ "requeued": N, "dispatched": M }` (dispatched includes already-pending re-sends; the card flips to `processing` when dispatched > 0). Error `409` if the document is currently processing.
 
 ### POST /documents/{id}/update — upload a new version (content-level replace)
 - Request: `multipart/form-data` with `file` (the updated PDF). Triggered by the **Update** action on a document card — the target document is explicit, never guessed by filename.

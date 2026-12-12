@@ -33,6 +33,13 @@ from app.db.gateway import execute_query
 from app.services.embedding_service import OpenRouterError, embed_chunks
 from worker.celery_app import celery_app
 from worker.tasks.docling_engine import get_converter
+from worker.tasks.quality_gate import (
+    figure_without_caption_warning,
+    merge_verdict,
+    ocr_confidence_warning,
+    split_table_warning,
+    unparseable_section_warning,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -255,6 +262,11 @@ def _extract_page(pdf_bytes: bytes, page_number: int, figures_dir: Path) -> dict
             "status": "parsed",
             "confidence": 1.0,
             "warning": None,
+            # Continuation signal for the split-table merge verdict (spec 05
+            # step 5): a table WITHOUT any flagged header row may be the tail
+            # of the previous page's grid. Stored in the payload only — the
+            # store procedure ignores unknown keys.
+            "has_header_row": any(cell.column_header for cell in table_data.table_cells),
             "cells": cell_rows,
         })
 
@@ -283,11 +295,7 @@ def _extract_page(pdf_bytes: bytes, page_number: int, figures_dir: Path) -> dict
         })
         if caption is None:
             # NFR2: a figure nobody can talk about is still made visible.
-            warnings.append({
-                "kind": "figure_without_caption",
-                "message": "Figure extracted without a caption.",
-                "page_number": page_number,
-            })
+            warnings.append(figure_without_caption_warning(page_number))
 
     # --- OCR confidence -------------------------------------------------------
     # Docling's ConfidenceReport carries REAL per-page scores (verified:
@@ -313,11 +321,12 @@ def _extract_page(pdf_bytes: bytes, page_number: int, figures_dir: Path) -> dict
     if not text_items and not table_rows:
         # spec 05 no-silent-loss table: page processed, content genuinely
         # absent → warning + unit still 'done'.
-        warnings.append({
-            "kind": "unparseable_section",
-            "message": "Page yielded no extractable text or tables.",
-            "page_number": page_number,
-        })
+        warnings.append(unparseable_section_warning(page_number))
+
+    ocr_warning = ocr_confidence_warning(page_number, ocr_confidence)
+    if ocr_warning is not None:
+        # spec 05 quality gate: low-confidence OCR is flagged, not discarded.
+        warnings.append(ocr_warning)
 
     # Scanned detection (LEAD-approved heuristic — Docling exposes no flag):
     # zero text survived extraction but the page carries images → it was
@@ -331,6 +340,79 @@ def _extract_page(pdf_bytes: bytes, page_number: int, figures_dir: Path) -> dict
         "is_scanned": not text_items and pictures_on_page > 0,
         "ocr_confidence": ocr_confidence,
     }
+
+
+def _attempt_split_table_merge(
+    document_id: int,
+    version_no: int,
+    page_number: int,
+    payloads: dict[str, Any],
+) -> None:
+    """spec 05 step 5: after storing page N, check whether its FIRST table is
+    a continuation of page N-1's LAST table.
+
+    WHY attempt-based with a warning fallback: TableFormer reads ruled grids
+    reliably — the ambiguity is in CELL ALIGNMENT across pages, which no
+    signal fully guarantees. Confirmed continuation merges (spec 05: move
+    cells, extend page range); ambiguous ones keep BOTH tables (marked
+    partial) plus a visible split_table warning — never silently dropped.
+    """
+    if page_number <= 1:
+        return   # page 1 has no previous page to continue
+
+    neighbors = execute_query(
+        "read",
+        "fn_ingestion_neighbor_tables",
+        {
+            "p_document_id": document_id,
+            "p_version_no": version_no,
+            "p_page_number": page_number,
+        },
+    )
+    prev_row = next((row for row in neighbors if row["slot"] == "prev"), None)
+    current_row = next((row for row in neighbors if row["slot"] == "current"), None)
+
+    # has_header_row comes from THIS page's extraction payload (the first
+    # table it produced) — the DB row alone can't tell flagged headers apart.
+    first_payload = payloads["tables"][0] if payloads["tables"] else None
+    current = None
+    if current_row is not None and first_payload is not None:
+        current = {"n_cols": current_row["n_cols"], "has_header_row": first_payload["has_header_row"]}
+    prev = {"n_cols": prev_row["n_cols"]} if prev_row is not None else None
+
+    verdict = merge_verdict(prev, current)
+    if verdict == "merge" and prev_row is not None and current_row is not None:
+        execute_query(
+            "write",
+            "sp_ingestion_merge_tables",
+            {
+                "p_prev_table_id": prev_row["table_id"],
+                "p_current_table_id": current_row["table_id"],
+            },
+        )
+        logger.info(
+            "Split-table merge doc=%s: table %s merged into %s (pages %s..%s)",
+            document_id, current_row["table_id"], prev_row["table_id"],
+            prev_row["page_start"], current_row["page_end"],
+        )
+    elif verdict == "warning" and prev_row is not None and current_row is not None:
+        reason = (
+            f"column count differs: {current_row['n_cols']} vs {prev_row['n_cols']}"
+        )
+        warning = split_table_warning(page_number, prev_row["table_id"], current_row["table_id"], reason)
+        execute_query(
+            "write",
+            "sp_ingestion_split_table_warning",
+            {
+                "p_document_id": document_id,
+                "p_page_number": page_number,
+                "p_prev_table_id": prev_row["table_id"],
+                "p_current_table_id": current_row["table_id"],
+                "p_message": warning["message"],
+            },
+        )
+        logger.info("Split-table warning doc=%s page=%s: %s", document_id, page_number, reason)
+    # verdict "none": independent table (or nothing to continue) — no action.
 
 
 @celery_app.task(bind=True, max_retries=3)
@@ -425,7 +507,12 @@ def process_page(self, document_id: int, version_no: int, page_number: int) -> s
             },
         )
 
-        # 5) Complete + roll the document status up when this was the last page.
+        # 5) Split-table merge attempt (spec 05 step 5) — best-effort: the
+        # page data is already stored, so a merge hiccup must not fail the
+        # unit; it logs. Verdict logic lives in quality_gate (pure, tested).
+        _attempt_split_table_merge(document_id, version_no, page_number, payloads)
+
+        # 6) Complete + roll the document status up when this was the last page.
         # Elapsed seconds accumulate into documents.seconds_spent (NFR1).
         execute_query(
             "write",

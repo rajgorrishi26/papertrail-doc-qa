@@ -19,7 +19,7 @@ from typing import Any
 from pypdf import PdfReader
 
 from app.core.config import settings
-from app.core.errors import DuplicateDocumentError, InvalidUploadError, NotFoundError
+from app.core.errors import AppError, DuplicateDocumentError, InvalidUploadError, NotFoundError
 from app.db.gateway import aexecute_query
 
 logger = logging.getLogger(__name__)
@@ -204,3 +204,82 @@ async def get_document(document_id: int) -> dict[str, Any]:
             f"No document with id {document_id}.",
         )
     return rows[0]
+
+
+async def retry_document(document_id: int) -> dict[str, Any]:
+    """Manual retry (spec 04 POST /documents/{id}/retry): re-enqueue and
+    re-dispatch page jobs for the CURRENT version.
+
+    Three rescue classes (spec 09 notes this endpoint as the designated
+    recovery path):
+      * 'failed' units — the retry procedure resets their attempt budget;
+      * 'processing' units with an EXPIRED lease (stuck rows, e.g. the
+        fail→retry publish window) — flipped back to 'pending';
+      * 'pending' units that were never dispatched (pre-worker-era documents
+        stuck in 'queued') — dispatched here, claim absorbs duplicates.
+    A LIVE lease (a worker genuinely running a page right now) → 409.
+    """
+    # 404 for unknown/soft-deleted documents (also gives us current_version
+    # for dispatching).
+    document = await get_document(document_id)
+
+    units = await aexecute_query(
+        "read",
+        "fn_ingestion_retryable_units",
+        {"p_document_id": document_id},
+    )
+    live_processing = [
+        unit for unit in units
+        if unit["status"] == "processing" and not unit["lease_expired"]
+    ]
+    if live_processing:
+        raise AppError(
+            "document_processing",
+            "The document is currently processing — retry is unavailable until workers finish or the lease expires.",
+            409,
+        )
+
+    # Flip failed/stuck units to 'pending' (fresh attempt budget for failed
+    # ones) + flip the card to 'processing' when anything was requeued.
+    created = await aexecute_query(
+        "write",
+        "sp_ingestion_retry_document",
+        {"p_document_id": document_id},
+    )
+    requeued = created[0]["p_requeued"] if created else 0
+
+    # Dispatch AFTER the retry committed. Every retryable unit gets a job —
+    # including already-'pending' ones (the docs 1–3 rescue: those units were
+    # never dispatched; duplicate deliveries are harmless because the atomic
+    # claim accepts a pending unit exactly once).
+    # Function-level import: same WHY as create_document (Docling stays off
+    # the API import path).
+    from worker.tasks.process_page import process_page
+
+    dispatched = 0
+    try:
+        for unit in units:
+            process_page.delay(document_id, document["current_version"], unit["unit_key"])
+            dispatched += 1
+    except Exception:
+        # Broker down → units stay pending + the card is already flipped, but
+        # no jobs are queued. Diagnosable, not mysterious: the documented
+        # pending-window rule (spec 09) applies — the NEXT retry dispatches.
+        logger.exception("Retry dispatch failed for doc=%s — units remain pending", document_id)
+
+    if dispatched > 0:
+        # Q1 decision: the card reflects jobs-in-flight IMMEDIATELY — even a
+        # pure-pending rescue (requeued=0 but dispatched>0) flips to
+        # 'processing' instead of waiting for the first worker claim.
+        # (The retry procedure already flipped it when requeued > 0; this is
+        # the pending-only rescue's flip.)
+        await aexecute_query(
+            "write",
+            "sp_ingestion_set_document_status",
+            {"p_document_id": document_id, "p_status": "processing"},
+        )
+
+    # requeued = units the PROCEDURE actually flipped (failed/stuck);
+    # dispatched = jobs sent (includes already-pending units). Both are
+    # honest separately — requeued never inflates with re-dispatches.
+    return {"requeued": requeued, "dispatched": dispatched}

@@ -58,3 +58,17 @@ async def get_document(document_id: int) -> JSONResponse:
     """
     document = await documents_service.get_document(document_id)
     return ok("document_detail", document)
+
+
+@router.post("/api/documents/{document_id}/retry", response_model=None)
+async def retry_document(document_id: int) -> JSONResponse:
+    """Re-enqueue failed/stuck/pending units → 202 {requeued, dispatched}.
+
+    requeued = units the retry procedure flipped (failed/stuck); dispatched =
+    jobs actually sent (includes already-pending units, e.g. the pre-worker
+    docs 1–3 rescue). Errors are the global handler's job: unknown id → 404;
+    a document with a live processing lease → 409 (document_processing) —
+    both as envelopes.
+    """
+    result = await documents_service.retry_document(document_id)
+    return ok("document_retry", result, status_code=202)

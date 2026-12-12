@@ -261,11 +261,19 @@ async def _generate_sql(question: str, usage_out: dict[str, int], repair_error: 
 
 
 def _cells_to_markdown(cells: list[dict[str, Any]]) -> str:
-    """Render a table group's cells as a markdown grid (answer context)."""
+    """Render a table group's cells as a markdown grid (answer context).
+
+    Cell text is pipe-escaped (same rule as sp_ingestion_merge_tables' SQL
+    rebuild, documented on both sides) — a '|' inside a value must not break
+    the grid rendering in the UI preview or the Q&A prompt."""
     grid: dict[int, dict[int, str]] = {}
+
+    def _safe(value: str | None) -> str:
+        return (value or "").replace("|", "\\|")
+
     for cell in cells:
         row = grid.setdefault(int(cell["row_index"]), {})
-        row[int(cell["col_index"])] = cell["value_text"] or ""
+        row[int(cell["col_index"])] = _safe(cell["value_text"])
     if not grid:
         return ""
     max_col = max(col for row in grid.values() for col in row)

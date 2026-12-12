@@ -88,6 +88,9 @@ BEGIN
        AND (status = 'pending'
             OR (status = 'failed' AND attempts < 3)   -- max 3 (spec 05)
             OR (status = 'processing'                 -- expired lease = dead worker
+                -- THE 15-MINUTE LEASE IS DEFINED HERE. It must match in
+                -- fn_ingestion_retryable_units and sp_ingestion_retry_document —
+                -- drift means retry and claim disagree about stuck-ness.
                 AND started_at < now() - interval '15 minutes'))
     RETURNING attempts INTO p_attempts;
 
@@ -379,6 +382,87 @@ END;
 $$;
 
 -- ----------------------------------------------------------------------------
+-- Retry support (spec 04 POST /documents/{id}/retry): the units a manual
+-- retry may dispatch — 'pending' (already queued; harmless re-dispatch, the
+-- atomic claim absorbs duplicates), 'failed' (fresh budget via the retry
+-- procedure), or 'processing' with an EXPIRED lease (the stuck-unit recovery
+-- path, spec 09). Live-lease 'processing' rows are EXCLUDED — the route
+-- turns their presence into a 409 (spec 04: document currently processing).
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION fn_ingestion_retryable_units(p_document_id bigint)
+RETURNS TABLE (
+    unit_key      integer,
+    status        text,
+    lease_expired boolean
+)
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT iu.unit_key,
+           iu.status,
+           -- Lease value MUST match sp_ingestion_claim_unit's (drift means
+           -- retry and claim disagree about stuck-ness).
+           iu.status = 'processing'
+               AND iu.started_at < now() - interval '15 minutes' AS lease_expired
+    FROM ingestion_units iu
+    JOIN documents d ON d.document_id = iu.document_id
+    WHERE iu.document_id = p_document_id
+      AND iu.version_no  = d.current_version
+      AND iu.unit_type   = 'page'
+      AND iu.deleted_at IS NULL
+      AND d.deleted_at  IS NULL
+      AND (iu.status IN ('pending', 'failed')
+           OR (iu.status = 'processing'
+               AND iu.started_at < now() - interval '15 minutes'));
+$$;
+
+-- ----------------------------------------------------------------------------
+-- Split-table merge support (spec 05 step 5): the two candidate tables for
+-- page N's continuation check — the table ENDING on the previous page and
+-- THIS page's FIRST table. slot='prev'/'current'; missing slot → no row.
+-- 'prev' keys on page_end = N-1 (review SF2): multi-table pages pick the
+-- table that actually ends there (table_id DESC breaks ties), and 3-page
+-- chains stay visible — a merged table's page_end extends, so page N+1
+-- finds it; keying on page_start = N-1 would hide merged tables.
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION fn_ingestion_neighbor_tables(
+    p_document_id bigint,
+    p_version_no  integer,
+    p_page_number integer
+)
+RETURNS TABLE (
+    slot      text,
+    table_id  bigint,
+    n_cols    integer,
+    page_start integer,
+    page_end  integer,
+    status    text
+)
+LANGUAGE sql
+STABLE
+AS $$
+    (SELECT 'prev'::text AS slot,
+            t.table_id, t.n_cols, t.page_start, t.page_end, t.status
+       FROM tables t
+      WHERE t.document_id = p_document_id
+        AND t.version_no  = p_version_no
+        AND t.page_end    = p_page_number - 1
+        AND t.deleted_at IS NULL
+      ORDER BY t.table_id DESC
+      LIMIT 1)
+    UNION ALL
+    (SELECT 'current'::text,
+            t.table_id, t.n_cols, t.page_start, t.page_end, t.status
+       FROM tables t
+      WHERE t.document_id = p_document_id
+        AND t.version_no  = p_version_no
+        AND t.page_start  = p_page_number
+        AND t.deleted_at IS NULL
+      ORDER BY t.table_id
+      LIMIT 1);
+$$;
+
+-- ----------------------------------------------------------------------------
 -- Terminal-state rollup (spec 05 step 8): only acts when EVERY page unit of
 -- this document version is terminal. all done → 'ready'; any failed →
 -- 'partial' (or 'failed' if NOTHING succeeded). Safe to call after every
@@ -419,6 +503,229 @@ BEGIN
     UPDATE documents
        SET status = p_final_status
      WHERE document_id = p_document_id
+       AND deleted_at IS NULL;
+END;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- MANUAL retry (spec 04 POST /documents/{id}/retry + spec 09 recovery note).
+--
+-- What flips to 'pending':
+--   * 'failed' units — with attempts RESET TO 0. WHY: the 3-attempt cap
+--     governs AUTOMATIC retries (spec 05 backoff); a human pressing Retry
+--     is a deliberate new run, so the unit gets a fresh attempt budget.
+--   * 'processing' units with an EXPIRED lease — the designated recovery
+--     path for the stuck-processing window (spec 09: a worker crash between
+--     fail→pending and the retry publish leaves a pending unit with no
+--     queued message; here it is expired processing rows).
+-- What does NOT change: 'pending' stays pending (already queued — counting
+-- it would double-dispatch), 'done' is NEVER touched (spec FR1: completed
+-- pages are never re-run).
+-- The document card flips to 'processing' when anything was requeued so the
+-- UI shows live progress immediately.
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE PROCEDURE sp_ingestion_retry_document(
+    p_document_id bigint,
+    INOUT p_requeued integer DEFAULT 0
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_version integer;
+BEGIN
+    SELECT current_version INTO v_version
+      FROM documents
+     WHERE document_id = p_document_id
+       AND deleted_at IS NULL;
+    IF v_version IS NULL THEN
+        RETURN;   -- unknown/soft-deleted document → nothing to retry
+    END IF;
+
+    WITH requeued AS (
+        UPDATE ingestion_units
+           SET status      = 'pending',
+               attempts    = CASE WHEN status = 'failed' THEN 0 ELSE attempts END,
+               error       = NULL,
+               started_at  = NULL,
+               finished_at = NULL
+         WHERE document_id = p_document_id
+           AND version_no  = v_version
+           AND unit_type   = 'page'
+           AND deleted_at IS NULL
+           AND (
+             status = 'failed'
+             OR (status = 'processing'
+                 AND started_at < now() - interval '15 minutes')
+                 -- Lease value MUST match sp_ingestion_claim_unit's (drift
+                 -- means retry and claim disagree about stuck-ness).
+           )
+        RETURNING 1
+    )
+    SELECT count(*) INTO p_requeued FROM requeued;
+
+    IF p_requeued > 0 THEN
+        UPDATE documents
+           SET status = 'processing'
+         WHERE document_id = p_document_id
+           AND deleted_at IS NULL;
+    END IF;
+END;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- Split-table merge (spec 05 step 5): continuation CONFIRMED by the worker's
+-- verdict → move the continuation table's cells into the previous table,
+-- soft-delete the empty shell, extend page_end, refresh n_rows, and REBUILD
+-- the markdown (the answer context and the UI preview read tables.markdown —
+-- a merged table must read as one grid; cell text is pipe-escaped so a '|'
+-- inside a value cannot break the grid rendering — same rule as the Python
+-- _cells_to_markdown, documented on both sides).
+-- One transaction: cell move + shell removal + metadata update are atomic.
+-- IDEMPOTENT under lease-steal double-store (review SF3): see the scoped
+-- delete at the top — a re-run reproduces the identical result.
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE PROCEDURE sp_ingestion_merge_tables(
+    p_prev_table_id    bigint,
+    p_current_table_id bigint
+)
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_cur_page_start integer;
+    v_cur_page_end   integer;
+    v_shift          integer;   -- first row index the moved cells land on
+    v_prev_header    text;
+    v_moved_first    text;
+    v_header         text;
+    v_separator      text;
+    v_body           text;
+BEGIN
+    -- Idempotency (review SF3 — lease-steal double-store): the store step is
+    -- idempotent (page replace), so THIS merge may run twice with the same
+    -- page's data. Remove the previously-merged continuation cells first,
+    -- scoped to the CURRENT table's page span:
+    --   * double-store of page N → deletes run 1's moved page-N cells, so
+    --     the fresh move reproduces the identical result ("wasted work, zero
+    --     corruption" — the lease design's guarantee);
+    --   * 3-page chains → page N+1's merge deletes only page-N+1 cells
+    --     (none exist yet) and leaves the earlier pages' merged cells intact,
+    --     so chaining survives.
+    -- (The reviewer's original predicate — page_number > prev.page_start —
+    -- would also have deleted EARLIER pages' merged cells and broken chains;
+    -- this narrower page-span scope implements the same intent. Flagged to
+    -- the lead.)
+    SELECT page_start, page_end
+      INTO v_cur_page_start, v_cur_page_end
+      FROM tables
+     WHERE table_id = p_current_table_id AND deleted_at IS NULL;
+
+    DELETE FROM table_cells
+     WHERE table_id = p_prev_table_id
+       AND page_number BETWEEN COALESCE(v_cur_page_start, -1) AND COALESCE(v_cur_page_end, -1)
+       AND deleted_at IS NULL;
+
+    -- Shift EVERY row of the continuation table — row 0 included (review
+    -- BLOCKER 1: shifting only row_index > 0 stranded row 0 in the shell and
+    -- soft-deleting the shell silently dropped the first data row — an NFR2
+    -- violation). Rationale for keeping row 0: has_header_row=False only
+    -- means no cell was FLAGGED as a header; row 0 on a continuation page is
+    -- ordinarily REAL DATA. The ambiguity resolves toward KEEPING — a
+    -- spurious repeated header inside the body is visible and harmless,
+    -- while losing a data row is silent.
+    SELECT COALESCE(MAX(row_index), -1) + 1 INTO v_shift
+      FROM table_cells
+     WHERE table_id = p_prev_table_id AND deleted_at IS NULL;
+
+    UPDATE table_cells
+       SET row_index = row_index + v_shift
+     WHERE table_id = p_current_table_id AND deleted_at IS NULL;
+
+    -- Cheap refinement (review): if the moved first row duplicates the prev
+    -- table's header row, drop the duplicate (and compact the rows above it)
+    -- — a repeated header inside the body is pure noise.
+    SELECT '| ' || string_agg(COALESCE(replace(value_text, '|', '\|'), ''), ' | ' ORDER BY col_index) || ' |'
+      INTO v_prev_header
+      FROM table_cells
+     WHERE table_id = p_prev_table_id AND row_index = 0 AND deleted_at IS NULL;
+    SELECT '| ' || string_agg(COALESCE(replace(value_text, '|', '\|'), ''), ' | ' ORDER BY col_index) || ' |'
+      INTO v_moved_first
+      FROM table_cells
+     WHERE table_id = p_current_table_id AND row_index = v_shift AND deleted_at IS NULL;
+
+    UPDATE table_cells
+       SET table_id = p_prev_table_id
+     WHERE table_id = p_current_table_id AND deleted_at IS NULL;
+
+    IF v_moved_first IS NOT NULL AND v_moved_first = v_prev_header THEN
+        DELETE FROM table_cells
+         WHERE table_id = p_prev_table_id AND row_index = v_shift AND deleted_at IS NULL;
+        UPDATE table_cells
+           SET row_index = row_index - 1
+         WHERE table_id = p_prev_table_id AND row_index > v_shift AND deleted_at IS NULL;
+        RAISE NOTICE 'split-table merge: duplicate header row dropped (table %)', p_prev_table_id;
+    END IF;
+
+    -- The header-less shell is soft-deleted — its content moved; soft delete
+    -- keeps the rows auditable (NFR2: nothing silently dropped).
+    UPDATE tables
+       SET deleted_at = now()
+     WHERE table_id = p_current_table_id;
+
+    UPDATE tables
+       SET page_end = GREATEST(page_end, COALESCE(v_cur_page_end, page_end)),
+           n_rows   = (SELECT COALESCE(MAX(row_index), 0) + 1
+                         FROM table_cells
+                        WHERE table_id = p_prev_table_id AND deleted_at IS NULL)
+     WHERE table_id = p_prev_table_id;
+
+    -- Rebuild markdown from the surviving cells (header + separator + body),
+    -- pipes escaped so values containing '|' cannot break the grid.
+    SELECT '| ' || string_agg(COALESCE(replace(value_text, '|', '\|'), ''), ' | ' ORDER BY col_index) || ' |'
+      INTO v_header
+      FROM table_cells
+     WHERE table_id = p_prev_table_id AND row_index = 0 AND deleted_at IS NULL;
+    SELECT '| ' || string_agg('---', ' | ' ORDER BY col_index) || ' |'
+      INTO v_separator
+      FROM table_cells
+     WHERE table_id = p_prev_table_id AND row_index = 0 AND deleted_at IS NULL;
+    SELECT string_agg(row_line, chr(10) ORDER BY row_index)
+      INTO v_body
+      FROM (
+        SELECT row_index,
+               '| ' || string_agg(COALESCE(replace(value_text, '|', '\|'), ''), ' | ' ORDER BY col_index) || ' |' AS row_line
+          FROM table_cells
+         WHERE table_id = p_prev_table_id AND row_index > 0 AND deleted_at IS NULL
+         GROUP BY row_index
+      ) rows_agg;
+
+    UPDATE tables
+       SET markdown = concat_ws(chr(10), v_header, v_separator, v_body)
+     WHERE table_id = p_prev_table_id;
+END;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- Split-table WARNING path (spec 05: merge fails/ambiguous → keep BOTH
+-- tables, mark them 'partial', insert a visible warning — NFR2: never
+-- silently drop). One transaction: warning row + both status flips.
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE PROCEDURE sp_ingestion_split_table_warning(
+    p_document_id      bigint,
+    p_page_number      integer,
+    p_prev_table_id    bigint,
+    p_current_table_id bigint,
+    p_message          text
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    INSERT INTO warnings (document_id, page_number, kind, message)
+    VALUES (p_document_id, p_page_number, 'split_table', left(p_message, 500));
+
+    UPDATE tables
+       SET status  = 'partial',
+           warning = left(p_message, 500)
+     WHERE table_id IN (p_prev_table_id, p_current_table_id)
        AND deleted_at IS NULL;
 END;
 $$;
