@@ -30,6 +30,11 @@ celery_app = Celery(
 celery_app.conf.update(
     task_acks_late=True,        # a crashed worker re-delivers its ticket — checkpointing
     worker_prefetch_multiplier=1,  # take one ticket at a time; fair + resumable
+    # WHY 1: OCR conversions spike RAM per child (models + page images); parallel
+    # children on a modest machine get OOM-killed (SIGKILL observed live in the
+    # first real run). Serial processing trades speed for stability — pages are
+    # queued anyway, so throughput loss is minor.
+    worker_concurrency=1,
 )
 
 
