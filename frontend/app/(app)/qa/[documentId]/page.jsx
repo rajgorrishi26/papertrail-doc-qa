@@ -9,9 +9,12 @@
 // card beside the viewer.
 
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
 import ChatPane from "../../../../components/qa/ChatPane";
-import PdfViewer from "../../../../components/qa/PdfViewer";
+// PdfViewer loads CLIENT-ONLY (ssr:false): pdf.js 4.x needs Promise.withResolvers,
+// which the SSR Node runtime lacks (live 500) — the canvas viewer is browser-only anyway.
+const PdfViewer = dynamic(() => import("../../../../components/qa/PdfViewer"), { ssr: false });
 import { fetchDocumentDetail } from "../../../../lib/api";
 import { useQueryStream } from "../../../../hooks/useQueryStream";
 
