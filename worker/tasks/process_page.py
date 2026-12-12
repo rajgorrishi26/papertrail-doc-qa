@@ -375,6 +375,18 @@ def process_page(self, document_id: int, version_no: int, page_number: int) -> s
         embeddings, tokens_used = embed_chunks(
             [chunk["content"] for chunk in payloads["chunks"]]
         )
+        # Length guard before zipping: zip truncates silently, so a shorter
+        # vector list would leave tail chunks with NULL embeddings — invisible
+        # to vector search, silently violating spec 06's core invariant.
+        # embed_chunks validates lengths itself, so a mismatch here means a
+        # service bug → retryable error, never a half-embedded page.
+        if len(embeddings) != len(payloads["chunks"]):
+            raise OpenRouterError(
+                "openrouter_bad_response",
+                f"embed_chunks returned {len(embeddings)} vectors for "
+                f"{len(payloads['chunks'])} chunks — refusing to store.",
+                retryable=True,
+            )
         for chunk, vector in zip(payloads["chunks"], embeddings):
             chunk["embedding"] = vector
 
@@ -446,8 +458,10 @@ def process_page(self, document_id: int, version_no: int, page_number: int) -> s
             # WHY this nested guard: an exception INSIDE the failure handler
             # must not mask the original extraction error — the caller/tester
             # needs to see what actually broke. The unit may stay 'processing'
-            # here; the claim's 15-minute lease reclaims it (see
-            # sp_ingestion_claim_unit), so the page is still recoverable.
+            # here; the claim's 15-minute lease makes it claimable again —
+            # actual recovery still needs a task delivery (M2's retry endpoint
+            # or operator re-dispatch), and lease reclaims can push attempts
+            # past 3 (recovery ≠ retry; the cap governs failed-status retries).
             logger.error(
                 "fail_unit itself failed doc=%s page=%s: %s (original error: %s)",
                 document_id, page_number, fail_exc, error_text,

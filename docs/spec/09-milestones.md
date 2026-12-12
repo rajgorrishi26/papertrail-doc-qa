@@ -13,7 +13,7 @@ Each milestone has a definition of done. Do not start the next milestone until e
 ## M1 — Ingestion happy path
 - [ ] Upload endpoint stores PDF, detects pages, creates per-page units, enqueues jobs.
 - [ ] Worker runs Docling per page; prose chunks + tables + table_cells + figures stored with provenance (doc, page, bbox).
-- [ ] Chunks embedded via OpenRouter (batched, paced); IVFFlat + GIN indexes live.
+- [x] Chunks embedded via OpenRouter (batched, paced); HNSW + GIN indexes live.
 - [ ] A 10-page EDGAR 10-K processes end-to-end to `ready`.
 - Maps to: 05 steps 1–4.
 
