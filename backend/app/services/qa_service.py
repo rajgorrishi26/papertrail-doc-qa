@@ -39,7 +39,7 @@ import httpx
 from app.core.config import settings
 from app.core.errors import NotFoundError
 from app.db.gateway import aexecute_query, aexecute_raw_select
-from app.services.embedding_service import OpenRouterError, embed_chunks
+from app.services.embedding_service import OpenRouterError, RateLimitDaily, embed_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -604,6 +604,16 @@ async def _gather_text_evidence(question: str) -> tuple[list[dict[str, Any]], in
     try:
         vectors, embedding_tokens = await asyncio.to_thread(embed_chunks, [question])
         query_embedding_text = json.dumps(vectors[0])   # pgvector's '[0.1,...]' literal
+    except RateLimitDaily as exc:
+        # Daily cap exhausted (tonight's budget) — degrade to keyword-only;
+        # the table path (which ran before this) still supplies its evidence.
+        logger.warning("Question embedding daily-capped (%s) — keyword-only retrieval fallback", exc)
+        keyword_rows = await aexecute_query(
+            "read",
+            "fn_chunks_keyword_search",
+            {"p_query": question, "p_limit": EVIDENCE_TOP_K},
+        )
+        return _rows_to_evidence(keyword_rows), 0, True
     except OpenRouterError as exc:
         if exc.code != "openrouter_rate_limited":
             raise
@@ -781,8 +791,10 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
             if route in ("table", "both"):
                 sql_usage: dict[str, int] = {}
                 table_evidence = await _gather_table_evidence(question, sql_usage)
-                tokens_in += sql_usage["prompt_tokens"]
-                tokens_out += sql_usage["completion_tokens"]
+                # .get defaults: a failed SQL-gen (empty content, 429) leaves
+                # usage_out empty — the ledger records zeros, not a KeyError.
+                tokens_in += sql_usage.get("prompt_tokens", 0)
+                tokens_out += sql_usage.get("completion_tokens", 0)
                 if table_evidence is None:
                     # Spec 06 edge: SQL unusable after the repair attempt →
                     # fall back to the text path (failure already logged).
