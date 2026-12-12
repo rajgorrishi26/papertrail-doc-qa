@@ -2,219 +2,215 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>PaperTrail — UI v2 (design language review)</title>
+<title>PaperTrail — UI v3 (interactive design review)</title>
 <style>
   /* ============================================================
-     PaperTrail UI mockups — v2 (design language: anti-AI-look)
-     Dense developer-tool aesthetic. Reference: Linear / GitHub.
-     Feed per screen number → spec 07 "Design language" section.
+     PaperTrail UI mockups — v3 "alive, professional"
+     Contrast + color + affordance. Spec 07 Design language v3.
      ============================================================ */
   * { box-sizing:border-box; margin:0; padding:0; }
-  html { font-size:13px; }
-  body { background:#0f1113; color:#d7dde3; font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif; padding:28px; }
-  h1 { font-size:15px; font-weight:600; margin-bottom:2px; }
-  .sub { color:#8b949e; font-size:12px; margin-bottom:24px; }
-  .screen { border:1px solid #262b31; border-radius:6px; margin-bottom:28px; overflow:hidden; background:#16191d; }
-  .screen-label { padding:8px 14px; font-size:12px; color:#8b949e; border-bottom:1px solid #262b31; background:#131619; }
-  .screen-label b { color:#d7dde3; font-weight:600; }
-  .accent { color:#d4a72c; }
-  .icon { width:14px; height:14px; stroke:currentColor; fill:none; stroke-width:1.5; vertical-align:-2px; }
-  .num { font-variant-numeric: tabular-nums; }
+  html { font-size:15px; }
+  body { background:#12161c; color:#e8eef5; font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif; padding:28px; }
+  h1 { font-size:22px; font-weight:600; margin-bottom:4px; }
+  .sub { color:#9aa7b5; margin-bottom:26px; font-size:14px; }
+  .screen { border:1px solid #2a3340; border-radius:10px; margin-bottom:36px; overflow:hidden; background:#1a2029; }
+  .screen-label { padding:10px 16px; font-size:13px; color:#9aa7b5; border-bottom:1px solid #2a3340; background:#161b22; }
+  .screen-label b { color:#e8eef5; }
 
-  /* chrome */
-  .topbar { display:flex; align-items:center; gap:18px; padding:0 16px; height:40px; border-bottom:1px solid #262b31; background:#131619; }
-  .wordmark { font-weight:600; font-size:13px; letter-spacing:.2px; }
-  .nav { display:flex; gap:14px; font-size:12px; color:#8b949e; }
-  .nav .on { color:#d7dde3; }
+  .btn { font-size:14px; padding:8px 16px; border-radius:8px; border:1px solid #3a4450; background:#222a33; color:#e8eef5; cursor:pointer; transition:background .15s, border-color .15s; }
+  .btn:hover { background:#2a3441; border-color:#4a5563; }
+  .btn.primary { background:#f5b84c; border-color:#f5b84c; color:#1a1408; font-weight:600; }
+  .btn.primary:hover { background:#ffc95e; }
+  .btn.primary:disabled { background:#3a3a30; color:#8a8570; border-color:#4a4a3a; cursor:not-allowed; }
+  .icon { width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:1.8; vertical-align:-3px; }
+
+  /* badges */
+  .badge { font-size:12.5px; font-weight:600; padding:4px 12px; border-radius:16px; display:inline-block; }
+  .b-ready { background:#16321f; color:#4ade80; border:1px solid #14532d; }
+  .b-processing { background:#152942; color:#60a5fa; border:1px solid #1e40af; }
+  .b-partial { background:#3a2c0a; color:#fbbf24; border:1px solid #92650a; }
+  .b-failed { background:#3a1414; color:#f87171; border:1px solid #7f1d1d; }
+  .b-queued { background:#22272e; color:#9aa7b5; border:1px solid #3a4450; }
+  .src { font-size:12px; color:#9aa7b5; }
+
+  /* ---------- SCREEN 0 auth ---------- */
+  .auth { display:flex; min-height:360px; }
+  .auth .pane { flex:1; padding:48px; display:flex; flex-direction:column; justify-content:center; }
+  .auth h2 { font-size:24px; font-weight:600; margin-bottom:8px; }
+  .auth .tag { color:#9aa7b5; }
+  .auth .form { width:400px; background:#222a33; border-left:1px solid #2a3340; padding:40px 36px; }
+  .f { margin-bottom:16px; }
+  .f label { display:block; font-size:13px; color:#9aa7b5; margin-bottom:6px; }
+  .f input { width:100%; padding:11px 14px; background:#12161c; border:1px solid #3a4450; border-radius:8px; color:#e8eef5; font-size:15px; }
+  .f input:focus { outline:none; border-color:#f5b84c; }
+
+  /* ---------- SCREEN 1 library ---------- */
+  .topbar { display:flex; align-items:center; gap:20px; padding:0 20px; height:52px; border-bottom:1px solid #2a3340; background:#161b22; }
+  .wordmark { font-weight:700; font-size:16px; color:#f5b84c; }
+  .nav { display:flex; gap:18px; font-size:14px; color:#9aa7b5; }
+  .nav .on { color:#e8eef5; font-weight:600; }
   .nav .dis { opacity:.45; }
-  .topbar .right { margin-left:auto; display:flex; gap:12px; align-items:center; font-size:12px; color:#8b949e; }
+  .topbar .right { margin-left:auto; font-size:13px; color:#9aa7b5; }
+  .lib { padding:20px; }
+  .lib-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; }
+  .lib-head h3 { font-size:16px; font-weight:600; }
+  .upload { border:2px dashed #3a4450; border-radius:10px; padding:22px; text-align:center; color:#9aa7b5; margin-bottom:18px; background:#161b22; transition:border-color .15s; }
+  .upload:hover { border-color:#f5b84c; }
+  .upload b { color:#f5b84c; font-weight:600; }
+  .rows { display:flex; flex-direction:column; gap:10px; }
+  .row { display:grid; grid-template-columns: 28px 2.4fr 130px 140px 170px auto; gap:14px; align-items:center; padding:12px 18px; background:#1a2029; border:1px solid #2a3340; border-radius:10px; min-height:56px; transition:background .15s; }
+  .row:hover { background:#1e2630; }
+  .row .name { display:flex; align-items:center; gap:10px; min-width:0; }
+  .row .name .fname { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .row .icon { width:18px; height:18px; stroke:#9aa7b5; fill:none; stroke-width:1.8; flex-shrink:0; }
+  .row .actions { display:flex; gap:8px; }
+  .row .actions .btn { font-size:13px; padding:6px 14px; white-space:nowrap; }
+  .warn { font-size:12.5px; color:#fbbf24; }
+  .muted { color:#9aa7b5; font-size:13px; }
 
-  /* status dots — muted, one per row */
-  .st { font-size:11.5px; }
-  .st::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:6px; vertical-align:0; }
-  .st.ready::before { background:#4a9e5c; }
-  .st.processing::before { background:#4a8fd4; }
-  .st.partial::before { background:#c7a44a; }
-  .st.failed::before { background:#c75a5a; }
-  .st.queued::before { background:#6e7681; }
+  /* ---------- SCREEN 2 QA ---------- */
+  .qa { display:flex; min-height:480px; }
+  .chat { width:52%; border-right:1px solid #2a3340; display:flex; flex-direction:column; }
+  .chat-top { padding:12px 18px; border-bottom:1px solid #2a3340; display:flex; gap:10px; align-items:center; }
+  .route { font-size:12.5px; font-weight:600; color:#c084fc; background:#2a1d42; padding:3px 12px; border-radius:14px; }
+  .msgs { flex:1; padding:18px; display:flex; flex-direction:column; gap:16px; }
+  .q { align-self:flex-end; background:#1f6feb33; border:1px solid #1f6feb; padding:11px 16px; border-radius:12px 12px 3px 12px; max-width:88%; font-size:14.5px; }
+  .a { align-self:flex-start; background:#222a33; border:1px solid #3a4450; padding:14px 18px; border-radius:3px 12px 12px 12px; max-width:94%; font-size:14.5px; line-height:1.65; }
+  .a .meta { color:#9aa7b5; font-size:12px; margin-bottom:8px; }
+  .cite { display:inline-block; background:#f5b84c1c; color:#f5b84c; border:1px solid #f5b84c55; font-size:12px; font-weight:600; padding:2px 10px; border-radius:12px; margin:2px 2px; cursor:pointer; font-variant-numeric:tabular-nums; transition:background .15s; }
+  .cite:hover { background:#f5b84c33; }
+  .refusal { border:1px solid #92650a55; background:#2a1d0a55; padding:14px 18px; border-radius:3px 12px 12px 12px; font-size:14.5px; color:#fbbf24; }
+  .ev { font-size:12.5px; color:#9aa7b5; background:#161b22; border:1px solid #2a3340; border-radius:8px; padding:10px 14px; margin-bottom:12px; }
+  .chat-input { border-top:1px solid #2a3340; padding:14px 18px; display:flex; gap:10px; }
+  .chat-input input { flex:1; padding:11px 14px; background:#12161c; border:1px solid #3a4450; border-radius:8px; color:#e8eef5; font-size:14.5px; }
+  .chat-input input:focus { outline:none; border-color:#f5b84c; }
+  .viewer { width:48%; background:#161b22; border-left:1px solid #2a3340; display:flex; flex-direction:column; }
+  .viewer .bar { padding:10px 18px; border-bottom:1px solid #2a3340; display:flex; justify-content:space-between; align-items:center; font-size:13px; color:#9aa7b5; }
+  .sheet { margin:20px auto; width:78%; aspect-ratio:1/1.26; background:#fdfdfb; border-radius:6px; position:relative; color:#24292f; padding:36px 32px; font-size:11.5px; line-height:1.7; box-shadow:0 8px 30px #00000066; }
+  .sheet table { width:100%; border-collapse:collapse; font-size:11px; margin-top:14px; }
+  .sheet table td, .sheet table th { border:1px solid #b8bfc9; padding:6px 10px; text-align:left; }
+  .sheet table th { background:#eef0f3; }
+  .sheet .hlrow td { background:#f5b84c2e; }
+  .sheet .cap { position:absolute; margin-top:-26px; font-size:11px; font-weight:600; color:#1a1408; background:#f5b84c; padding:2px 10px; border-radius:4px; }
 
-  .btn { font-size:12px; padding:4px 10px; border-radius:4px; border:1px solid #2f353d; background:#1b1f24; color:#d7dde3; cursor:pointer; }
-  .btn.acc { border-color:#5a4a1a; background:#2a2413; color:#d4a72c; }
-  .btn:hover { border-color:#3d444d; }
-
-  /* ---------- Screen 0 auth ---------- */
-  .auth { display:flex; min-height:300px; }
-  .auth .pane { flex:1; padding:48px; }
-  .auth .form { width:340px; border-left:1px solid #262b31; padding:40px 36px; }
-  .auth h2 { font-size:14px; font-weight:600; margin-bottom:4px; }
-  .auth .tag { color:#8b949e; font-size:12px; }
-  .f { margin-bottom:12px; }
-  .f label { display:block; font-size:11.5px; color:#8b949e; margin-bottom:4px; }
-  .f input { width:100%; padding:6px 9px; background:#0f1113; border:1px solid #2f353d; border-radius:4px; color:#d7dde3; font-size:12.5px; }
-  .f .hint { font-size:11px; color:#6e7681; margin-top:8px; }
-  .f .hint a { color:#d4a72c; text-decoration:none; }
-
-  /* ---------- Screen 1 library: compact list rows ---------- */
-  .lib { padding:16px 16px 8px; }
-  .lib-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
-  .lib-head h3 { font-size:13px; font-weight:600; }
-  .rows { border:1px solid #262b31; border-radius:4px; }
-  .row { display:grid; grid-template-columns: 22px 2.2fr 90px 150px 110px 200px; gap:10px; align-items:center; padding:0 12px; height:38px; border-bottom:1px solid #1d2126; font-size:12.5px; }
-  .row:last-child { border-bottom:none; }
-  .row:hover { background:#191d22; }
-  .row .name { display:flex; align-items:center; gap:8px; min-width:0; }
-  .row .name span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .row .src { color:#8b949e; font-size:11px; }
-  .row .acts { display:flex; gap:6px; justify-content:flex-end; }
-  .row .acts .btn { padding:2px 8px; font-size:11.5px; }
-  .warnflag { color:#c7a44a; font-size:11.5px; }
-  .upload { border:1px dashed #2f353d; border-radius:4px; padding:10px; text-align:center; color:#8b949e; font-size:12px; margin-bottom:12px; }
-  .upload b { color:#d4a72c; font-weight:500; }
-
-  /* ---------- Screen 2 QA ---------- */
-  .qa { display:flex; min-height:440px; }
-  .chat { width:52%; border-right:1px solid #262b31; display:flex; flex-direction:column; }
-  .chat-top { padding:8px 14px; border-bottom:1px solid #262b31; display:flex; gap:10px; align-items:center; font-size:11.5px; color:#8b949e; }
-  .msgs { flex:1; padding:14px; display:flex; flex-direction:column; gap:12px; }
-  .q { align-self:flex-end; background:#1b1f24; border:1px solid #2f353d; padding:7px 11px; border-radius:4px; max-width:88%; font-size:12.5px; }
-  .a { align-self:flex-start; max-width:94%; font-size:12.5px; line-height:1.6; }
-  .a .meta { color:#8b949e; font-size:11px; margin-bottom:6px; }
-  .cite { font-size:11px; color:#9e8a4a; background:#1d1a10; border:1px solid #3d3722; padding:0 5px; border-radius:3px; margin:0 1px; cursor:pointer; font-variant-numeric:tabular-nums; }
-  .refusal { border-left:2px solid #3d3722; padding:6px 10px; font-size:12.5px; color:#9e9a8a; }
-  .ev { font-size:11px; color:#6e7681; padding:2px 0; }
-  .ev .n { color:#8b949e; }
-  .input { border-top:1px solid #262b31; padding:10px 14px; display:flex; gap:8px; }
-  .input input { flex:1; padding:6px 10px; background:#0f1113; border:1px solid #2f353d; border-radius:4px; color:#d7dde3; font-size:12.5px; }
-  .viewer { width:48%; background:#101317; border-left:1px solid #262b31; display:flex; flex-direction:column; }
-  .viewer .bar { padding:7px 14px; border-bottom:1px solid #262b31; display:flex; justify-content:space-between; font-size:11.5px; color:#8b949e; }
-  .sheet { margin:18px auto; width:72%; aspect-ratio:1/1.28; background:#fbfbf9; border-radius:2px; position:relative; color:#24292f; padding:36px 30px; font-size:10.5px; line-height:1.7; }
-  .sheet .rule { height:1px; background:#c9cdd3; margin:10px 0; }
-  .sheet table { width:100%; border-collapse:collapse; font-size:10px; }
-  .sheet table td, .sheet table th { border:1px solid #c9cdd3; padding:4px 8px; text-align:left; }
-  .sheet .hl { outline:2px solid #d4a72c; outline-offset:1px; background:#d4a72c14; }
-  .sheet .cap { position:absolute; margin-top:-22px; font-size:9.5px; color:#d4a72c; background:#16191d; padding:1px 5px; border-radius:2px; }
-
-  /* ---------- screens 3/4 ---------- */
-  .panels { padding:14px 16px 6px; }
-  .cards { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:14px; }
-  .card { background:#131619; border:1px solid #262b31; border-radius:4px; padding:10px 12px; }
-  .card .n { font-size:16px; font-weight:600; font-variant-numeric:tabular-nums; }
-  .card .l { font-size:11px; color:#8b949e; }
-  .p { color:#4a9e5c; }
-  .r { color:#c75a5a; }
+  /* ---------- SCREENS 3/4 ---------- */
+  .panels { padding:20px; }
+  .cards { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-bottom:20px; }
+  .card { background:#222a33; border:1px solid #3a4450; border-radius:10px; padding:16px 20px; }
+  .card .n { font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .card .l { font-size:13px; color:#9aa7b5; }
+  .pass { color:#4ade80; font-weight:600; }
+  .rej { color:#fbbf24; font-weight:600; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  th { text-align:left; color:#9aa7b5; padding:10px 12px; border-bottom:1px solid #3a4450; font-weight:600; }
+  td { padding:10px 12px; border-bottom:1px solid #222a33; }
 </style>
 </head>
 <body>
 
-<h1>PaperTrail — UI v2</h1>
-<div class="sub">Design language review copy — dense, restrained, one accent. Mirrors the "Design language" section now in docs/spec/07-frontend-spec.md.</div>
+<h1>📜 PaperTrail — UI v3</h1>
+<div class="sub">Design language v3: interactive, alive, professional. Bigger text, visible buttons, real badges, hover feedback. → docs/spec/07 "Design language (v3)".</div>
 
 <!-- ================= SCREEN 0 ================= -->
 <div class="screen">
-  <div class="screen-label">SCREEN 0 — Auth <b>(M1A)</b> · minimal, no branding theater</div>
+  <div class="screen-label">SCREEN 0 — Auth <b>(M1A)</b></div>
   <div class="auth">
     <div class="pane">
       <h2>Sign in to PaperTrail</h2>
-      <div class="tag">Citation-verified Q&amp;A over your document library.</div>
+      <div class="tag">Citation-verified Q&A over your document library.</div>
     </div>
     <div class="form">
       <div class="f"><label>Email</label><input value="rishi@papertrail.local"></div>
       <div class="f"><label>Password</label><input type="password" value="••••••••••"></div>
-      <button class="btn acc" style="width:100%">Sign in</button>
-      <div class="hint">No account? <a href="#">Register</a> · <a href="#">Reset password</a></div>
+      <button class="btn primary" style="width:100%">Sign in</button>
+      <div class="f" style="margin-top:16px"><span class="tag" style="font-size:13px">No account? <b style="color:#f5b84c;cursor:pointer">Register</b></span></div>
     </div>
   </div>
 </div>
 
 <!-- ================= SCREEN 1 ================= -->
 <div class="screen">
-  <div class="screen-label">SCREEN 1 — Document Library <b>(M4 — building now)</b> · compact rows, dots for status, warnings inline</div>
+  <div class="screen-label">SCREEN 1 — Document Library <b>(M4)</b> · comfortable rows, visible badges, hover feedback</div>
   <div class="topbar">
     <span class="wordmark">PaperTrail</span>
-    <span class="nav"><span class="on">Documents</span><span class="dis">Q&amp;A</span><span class="dis">Stats</span><span class="dis">Eval</span></span>
-    <span class="right"><span>rishi</span><span>·</span><span class="accent num" title="free-model requests remaining today">37/50</span></span>
+    <span class="nav"><span class="on">Documents</span><span class="dis">Q&A</span><span class="dis">Stats</span><span class="dis">Eval</span></span>
+    <span class="right">rishi · admin</span>
   </div>
   <div class="lib">
-    <div class="lib-head"><h3>Documents</h3><span class="muted">6 · 2 need attention</span></div>
-    <div class="upload">Drag PDFs here or <b>browse</b> — duplicates are detected automatically</div>
+    <div class="lib-head"><h3>Documents</h3><span class="muted">7 total · 2 need attention</span></div>
+    <div class="upload">Drag PDFs here, or <b>browse files</b> — duplicates detected automatically</div>
     <div class="rows">
       <div class="row">
         <span class="icon"><svg viewBox="0 0 24 24" class="icon"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></span>
-        <span class="name"><span>10k_2023.pdf</span><span class="src">EDGAR</span></span>
-        <span class="st ready">Ready</span>
-        <span class="num muted">50 pages · v1</span>
-        <span class="muted">4 tables · 214 chunks</span>
-        <span class="acts"><button class="btn">Open Q&amp;A</button><button class="btn">Update</button></span>
+        <span class="name"><span class="fname">ruled_table_2pages.pdf</span><span class="src">EDGAR</span></span>
+        <span><span class="badge b-ready">Ready</span></span>
+        <span class="muted">2 pages · v1</span>
+        <span class="muted">1 table · 2 chunks</span>
+        <span class="actions"><button class="btn primary">Open Q&A</button><button class="btn">Update</button><button class="btn">Details</button></span>
       </div>
       <div class="row">
         <span class="icon"><svg viewBox="0 0 24 24" class="icon"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></span>
-        <span class="name"><span>annual2022.pdf</span><span class="src">EDGAR</span></span>
-        <span class="st processing">Processing 12/50</span>
-        <span class="num muted">p.12 · 2 tables so far</span>
-        <span class="muted">started 09:57</span>
-        <span class="acts"><button class="btn">Details</button></span>
+        <span class="name"><span class="fname">sample4pages.pdf</span><span class="src">EDGAR</span></span>
+        <span><span class="badge b-ready">Ready</span></span>
+        <span class="muted">4 pages · v1</span>
+        <span class="muted">4 chunks · embedded</span>
+        <span class="actions"><button class="btn primary">Open Q&A</button><button class="btn">Update</button><button class="btn">Details</button></span>
       </div>
       <div class="row">
         <span class="icon"><svg viewBox="0 0 24 24" class="icon"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></span>
-        <span class="name"><span>pubtab_p12.pdf</span><span class="src">PUBTABNET</span></span>
-        <span class="st partial">Partial — 1 page failed</span>
-        <span class="num muted">24 pages · 2 warnings</span>
-        <span class="warnflag">⚠ table p.12–13 partially stitched · low OCR p.19</span>
-        <span class="acts"><button class="btn">Open Q&amp;A</button><button class="btn">Retry failed</button><button class="btn">Details</button></span>
+        <span class="name"><span class="fname">sample3pages-v2.pdf</span><span class="src">OTHER</span></span>
+        <span><span class="badge b-failed">Failed</span></span>
+        <span class="muted">3 pages · v1</span>
+        <span class="warn">⚠ 3 pages failed — model budget hit</span>
+        <span class="actions"><button class="btn primary">Open Q&A</button><button class="btn">Update</button><button class="btn">🔄 Retry failed</button><button class="btn">Details</button></span>
       </div>
       <div class="row">
         <span class="icon"><svg viewBox="0 0 24 24" class="icon"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg></span>
-        <span class="name"><span>scan_form.pdf</span><span class="src">DOCVQA</span></span>
-        <span class="st queued">Queued</span>
-        <span class="num muted">3 pages</span>
+        <span class="name"><span class="fname">sample2.pdf</span><span class="src">OTHER</span></span>
+        <span><span class="badge b-queued">Queued</span></span>
+        <span class="muted">1 page · v1</span>
         <span class="muted">waiting for worker</span>
-        <span class="acts"><button class="btn">Details</button></span>
+        <span class="actions"><button class="btn">Details</button></span>
       </div>
     </div>
-    <div class="muted" style="padding:8px 2px 0">Details view (expandable): per-page statuses · extracted tables (markdown) · warnings · tokens/time ledger</div>
+    <div class="muted" style="padding:14px 2px 0">Details view (per row): per-page checkpoint statuses · extracted tables (markdown) · warnings ledger · tokens/time</div>
   </div>
 </div>
 
 <!-- ================= SCREEN 2 ================= -->
 <div class="screen">
-  <div class="screen-label">SCREEN 2 — Q&amp;A Workspace <b>(M5)</b> · table-route answer with exact figures + table citation ▸ highlight</div>
+  <div class="screen-label">SCREEN 2 — Q&A Workspace <b>(M5)</b> · cited answers, refusal, table highlight</div>
   <div class="qa">
     <div class="chat">
-      <div class="chat-top"><span>route: <b style="color:#d7dde3">table</b></span><span>·</span><span>scope: all documents</span></div>
+      <div class="chat-top"><span class="route">route: table</span><span class="muted">scope: all documents</span></div>
       <div class="msgs">
         <div class="q">What was Alpha Corp operating expense in 2022?</div>
-        <div class="ev">evidence: table <span class="n">tbl#1</span> (ruled_table_2pages.pdf · p.1) + 4 chunks</div>
+        <div class="ev">evidence: table tbl#1 (ruled_table_2pages.pdf · p.1) + 2 chunks</div>
         <div class="a">
-          <div class="meta">answer · 4 citations · verified</div>
-          Alpha Corp's operating expense in 2022 was <b class="num">1,450</b> thousand USD
-          <span class="cite">ruled_table_2pages.pdf · p.1 · tbl#1</span> — up from
-          <b class="num">1,200</b> in 2021, and below Beta Industries'
-          <b class="num">1,020 → 1,110</b> <span class="cite">same table</span> over the same period.
-        </div>
-        <div class="q">What does the appendix say about the figures?</div>
-        <div class="a">
-          <div class="meta">answer · 1 citation · verified</div>
-          The appendix states the figures are unaudited
-          <span class="cite">ruled_table_2pages.pdf · p.4</span>.
+          <div class="meta">✓ verified answer · 1 citation</div>
+          Alpha Corp's operating expense in 2022 was <b>1,450 thousand USD</b>
+          <span class="cite">ruled_table_2pages.pdf · p.1 · tbl#1 ✓</span> — an increase from
+          <b>1,200</b> in 2021, and above Beta Industries'
+          <b>1,020</b> for the same year <span class="cite">same table</span>.
         </div>
         <div class="q">Who is the CEO of Mars?</div>
-        <div class="refusal">Cannot answer from the documents in your library — no matching content.</div>
+        <div class="refusal">I cannot answer this question from the documents in your library — no matching content was found.</div>
       </div>
-      <div class="input"><input value="Ask about your documents…"><button class="btn acc">Ask</button></div>
+      <div class="chat-input"><input value="Ask about your documents…"><button class="btn primary">Ask</button></div>
     </div>
     <div class="viewer">
-      <div class="bar"><span>ruled_table_2pages.pdf · p.1/2 · v1</span><span>◀ 1 ▶</span></div>
+      <div class="bar"><span>📄 ruled_table_2pages.pdf — page 1 / 2</span><span>◀ 1 ▶</span></div>
       <div class="sheet">
-        <b style="font-size:13px">Sample Industries Ltd — Operating Expenses</b>
+        <b style="font-size:14px">Sample Industries Ltd — Operating Expenses</b>
         <div class="rule"></div>
-        <span class="cap">cited: tbl#1</span>
+        <span class="cap">cited table · tbl#1</span>
         <table class="hl">
           <tr><th>Company</th><th>2021</th><th>2022</th><th>2023</th></tr>
-          <tr><td>Alpha Corp</td><td>1,200</td><td>1,450</td><td>1,700</td></tr>
+          <tr class="hlrow"><td>Alpha Corp</td><td>1,200</td><td>1,450</td><td>1,700</td></tr>
           <tr><td>Beta Industries</td><td>980</td><td>1,020</td><td>1,110</td></tr>
           <tr><td>Gamma LLC</td><td>2,300</td><td>2,450</td><td>2,700</td></tr>
         </table>
-        <p style="margin-top:12px;color:#57606a">All figures in thousands of USD. Unaudited management accounts.</p>
+        <p style="margin-top:14px;color:#57606a">All figures in thousands of USD. Unaudited management accounts.</p>
       </div>
     </div>
   </div>
@@ -226,21 +222,21 @@
   <div class="panels">
     <div class="cards">
       <div class="card"><div class="n">7</div><div class="l">documents</div></div>
-      <div class="card"><div class="n">20</div><div class="l">questions</div></div>
+      <div class="card"><div class="n">20</div><div class="l">questions asked</div></div>
       <div class="card"><div class="n">3</div><div class="l">refused (traps ✅)</div></div>
       <div class="card"><div class="n">61k</div><div class="l">tokens (ledger)</div></div>
     </div>
     <table>
       <tr><th>Eval question</th><th>Category</th><th>Route</th><th>Verdict</th></tr>
-      <tr><td class="num">Alpha Corp opex 2022</td><td>numeric_lookup</td><td>table</td><td class="pass">PASS — exact 1,450 + citation</td></tr>
+      <tr><td>Alpha Corp opex 2022</td><td>numeric_lookup</td><td>table</td><td class="pass">PASS — exact 1,450 + citation</td></tr>
       <tr><td>Compare Alpha vs Beta 2023</td><td>cross_doc</td><td>table</td><td class="pass">PASS — both values cited</td></tr>
       <tr><td>Appendix — figures audited?</td><td>narrative</td><td>text</td><td class="pass">PASS — cited p.4</td></tr>
-      <tr><td>Zeta Corp revenue 1999</td><td>trap</td><td>table → 0 rows</td><td class="pass">REFUSED ✅</td></tr>
+      <tr><td>Zeta Corp revenue 1999</td><td>trap</td><td>table → 0 rows</td><td class="rej">REFUSED ✅</td></tr>
     </table>
   </div>
 </div>
 
-<div class="sub" style="margin-top:-6px">Feedback per screen number → accepted changes update docs/spec/07 first → M4/M5 build to match.</div>
+<div class="sub" style="margin-top:-6px">Give feedback per screen → accepted changes go into docs/spec/07 first → M4/M5 build to match.</div>
 
 </body>
 </html>

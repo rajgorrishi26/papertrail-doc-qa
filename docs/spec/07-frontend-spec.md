@@ -94,17 +94,18 @@ Rules:
 - Routes are thin → components render from hooks → only `lib/api.ts` touches `fetch`. Same discipline as the backend (routes → services → gateway).
 - `types/api.d.ts` changes only after spec 04 changes — spec-first applies to the frontend too.
 
-## Design language (v2 — anti-"AI-generated" rules, user directive)
+## Design language (v3 — "alive, professional" — user directive after v2 tested too flat)
 
-The UI must read as a hand-crafted developer tool (reference density: Linear / GitHub), NOT an AI-startup mockup. Mandatory:
+The UI must feel **interactive and alive** while staying professional. v2's muted-gray minimalism made the app look like a static document (user feedback: "doesn't look interactive at all", "text size too small"). v3 keeps v2's bans (no gradients/glassmorphism/emoji) and adds back **contrast, color, and affordance**:
 
-- **No gradients, no glassmorphism, no glow shadows, no emoji icons.** Icons: inline stroke SVGs (lucide-style), 16px, stroke ~1.5.
-- **One brand accent** (paper-amber ~#d4a72c) used sparingly; neutral grays for all surfaces; status colors ONLY for status chips (muted tones, ≤ 1 colored element per row).
-- **Density:** compact rows (36–40px), 13px base font, `tabular-nums` for all figures; tables/lists preferred over card grids for tabular data.
-- **Surfaces:** near-black neutrals (#0f1113 page, #16191d panels), hairline 1px borders (#262b31), radius ≤ 6px.
-- **Typography:** system font stack; weights 400/500/600 only; no display headlines inside the app.
-- **Copy:** plain product language. No marketing lines, no "Powered by AI", no sparkle emojis. Empty state = one sentence + one action.
-- The M0-era placeholder look (emoji logo, GitHub-blue chips) is retired with M4.
+- **Typography:** base **15px**, primary text #e8eef5 on #12161c; secondary #9aa7b5; headings 20–24px semibold.
+- **Surfaces:** page #12161c, panels #1a2029, borders #2a3340 (1px, visible), radius 10px.
+- **Buttons:** primary = **solid amber #f5b84c with dark text** (clearly pressable); secondary = outlined; every button has hover state (background shift) + 150ms transition.
+- **Status badges:** tinted pills with strong readable colors — green (#22c55e tint), blue (#3b82f6 tint), amber, red — visible at a glance, never tiny dots.
+- **Interactivity feel:** rows lift on hover (background #1e2630, cursor pointer), focus rings on inputs, 150ms transitions on interactive elements.
+- **Density:** comfortable — 16–20px padding, 56px rows, still information-dense.
+- **Icons:** inline stroke SVGs only (no emoji). **Copy:** plain product language; empty state = one sentence + one action.
+- **Mandatory visual gate:** the USER reviews every screen live before its milestone closes (spec 09).
 
 ## Design rules
 
