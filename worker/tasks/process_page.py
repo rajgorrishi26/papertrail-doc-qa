@@ -206,20 +206,37 @@ def _extract_page(pdf_bytes: bytes, page_number: int, figures_dir: Path) -> dict
         n_rows = int(table_data.num_rows)
         n_cols = int(table_data.num_cols)
 
-        # Header labels: cells flagged column_header=True, keyed by their
-        # column — copied onto every data cell in that column (spec 03).
-        header_by_col = {
-            int(cell.start_col_offset_idx): (cell.text or "").strip()
-            for cell in table_data.table_cells
-            if cell.column_header
-        }
+        # Header labels: cells flagged column_header=True first (authoritative
+        # when Docling detects them), spanning cells fill their whole column
+        # range. WHY the map at all: the SQL answer path keys on column_name
+        # — without propagation the table path is dead (the live incident:
+        # 16 cells stored with column_name NULL → every generated query
+        # matched nothing → refusal).
+        header_by_col: dict[int, str] = {}
+        for cell in table_data.table_cells:
+            if cell.column_header:
+                start = int(cell.start_col_offset_idx)
+                end = max(int(cell.end_col_offset_idx), start + 1)
+                text = (cell.text or "").strip()
+                if text:
+                    for col in range(start, end):
+                        header_by_col.setdefault(col, text)
+        # Fallback: our model defines row_index 0 as THE header row (spec 03)
+        # even when Docling's structure model doesn't flag headers (plain
+        # ruled grids often don't) — unlabeled columns take row 0's text.
+        for cell in table_data.table_cells:
+            if int(cell.start_row_offset_idx) == 0:
+                col = int(cell.start_col_offset_idx)
+                text = (cell.text or "").strip()
+                if text and col not in header_by_col:
+                    header_by_col[col] = text
 
         cell_rows: list[dict[str, Any]] = []
         for cell in table_data.table_cells:
             value_text = (cell.text or "").strip()
             col = int(cell.start_col_offset_idx)
             cell_rows.append({
-                "row_index": int(cell.start_row_offset_idx),  # 0 = header row (spec 03)
+                "row_index": int(cell.start_row_offset_idx),   # 0 = header row (spec 03)
                 "col_index": col,
                 "column_name": header_by_col.get(col) or None,
                 "value_text": value_text or None,

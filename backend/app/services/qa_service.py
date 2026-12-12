@@ -305,6 +305,10 @@ async def _gather_table_evidence(
             logger.warning("Generated SQL invalid after repair (%s) — text-path fallback", error)
             return None
         rows = await aexecute_raw_select(sql, {})
+        # Log the ACTUAL SQL + row count: incidents and the eval suite need
+        # it (this exact debugging session was guesswork because generated
+        # SQL was never logged). Truncated — SQL is up to a few hundred chars.
+        logger.info("Table SQL (%s rows): %.200s", len(rows), sql)
     except Exception as exc:
         logger.warning("Table path failed (%s) — text-path fallback", exc)
         return None
@@ -324,13 +328,15 @@ def route_question(question: str) -> str:
         return any(re.search(rf"\b{re.escape(word)}\b", normalized) for word in words)
 
     # Numeric intent (spec 06): metric words, question forms, comparisons,
-    # aggregations → exact table lookups.
+    # aggregations → exact table lookups. Explicit table references ("table",
+    # "according to the table") count too — the user is TELLING us where the
+    # answer lives (router-tune after live q12 routed to text).
     table_intent = _mentions((
         "revenue", "spend", "spent", "cost", "expense", "profit", "income",
         "margin", "growth", "count", "total", "sum", "average", "mean",
         "assets", "liabilities", "debt", "sales", "cash", "ebitda",
         "how much", "how many", "compare", "compared", "vs", "versus",
-        "difference",
+        "difference", "table", "according to the table",
     ))
     # Narrative intent (spec 06): describe/summarize-style questions.
     text_intent = _mentions((
@@ -637,6 +643,10 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
         )
         query_id = log_rows[0]["p_query_log_id"]
 
+        # meta carries the PLANNED route — deliberate (accepted decision):
+        # a mid-stream table→text fallback can't be announced retroactively;
+        # query_logs records the ACTUAL route in sp_queries_complete, so the
+        # ledger stays truthful even though meta is plan-only.
         yield _sse("meta", {"query_id": query_id, "route": route})
 
         if not await _has_processed_documents():
