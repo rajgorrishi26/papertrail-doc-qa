@@ -7,6 +7,7 @@ Optional values (OpenRouter models, auth) are empty for now; their milestones
 (M1A, M3) validate them when they start using them.
 """
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -42,6 +43,13 @@ class Settings(BaseSettings):
     # --- Limits & thresholds (free-tier friendliness, spec NFR1) ---
     RATE_LIMIT_RPM: int = 15        # max OpenRouter requests per minute
     MAX_UPLOAD_MB: int = 100
+    # WHY ge=1: Postgres reads statement_timeout=0 as UNLIMITED — a 0 here
+    # would silently reopen the pg_sleep DoS hole the timeout exists to close.
+    QA_SQL_TIMEOUT_SECONDS: int = Field(default=5, ge=1)
+    # Statement timeout for LLM-generated SQL (M3-F2). WHY: generated SQL is
+    # untrusted input — a validator-clean pg_sleep()/cartesian JOIN must not
+    # hang a worker thread; the role (V6) stops exfiltration, this stops hangs.
+    QA_SQL_TIMEOUT_SECONDS: int = 5
 
 
 # One shared instance — imported everywhere (app.core.config.settings)

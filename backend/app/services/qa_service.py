@@ -1,18 +1,26 @@
-"""Q&A question answering (M3 Feature 1) — text path + refusal protocol.
+"""Q&A question answering (M3) — hybrid answering with refusal protocol.
 
-Implements spec 06 steps 1, 3, 5 (text-path subset), 7, 8:
-    route (rule-based) → embed the question (Feature 3 client) → vector +
-    keyword retrieval (top 20 each) → RRF merge → top 8 evidence → OpenRouter
-    chat DRAFT (streamed) with [n] citation markers → [[INSUFFICIENT_EVIDENCE]]
-    refusal protocol → query_logs written (inserted at start so the SSE meta
-    event carries the real id; completed before the done event).
+Implements spec 06 steps 1-5, 7, 8 (text + table paths):
+    route (rule-based) →
+      * table path: LLM text-to-SQL over the restricted view vw_qa_cells,
+        validated (single SELECT, LIMIT ≤ 200), executed AS the read-only
+        qa_readonly role (V6) via the gateway, rows grouped per table;
+      * text path: embed the question (Feature 3 client) → vector + keyword
+        retrieval (top 20 each) → RRF merge → top 8 evidence;
+      * "both": one numbered evidence list, table blocks first
+    → OpenRouter chat DRAFT (streamed) with [n] citation markers →
+    [[INSUFFICIENT_EVIDENCE]] refusal protocol → basic citation verification
+    (numbers + keyword overlap) → citations persisted → query_logs written
+    (inserted at start so the SSE meta event carries the real id; completed
+    with the ACTUAL route before the done event).
 
-SCOPE MARKERS (per the LEAD's assignment):
-  * table routing/SQL path → M3-F2 (route_question always returns "text" now)
-  * reranker → M3-F2
-  * citation verification + citations rows → M3-F3 (the SSE contract already
-    carries the citations event, sent empty, so the frontend can rely on the
-    event order from day one)
+SCOPE (current):
+  * table path — LIVE (M3-F2).
+  * reranker — deferred by lead decision, lands separately from this
+    feature (RRF + top-8 ordering stands in for now).
+  * full semantic verification + live claim-dropping — M3-F3 (this feature's
+    citations carry a BASIC verified flag; unverifiable rows stay visible
+    with verified=false).
 
 SSE NOTE (spec 04): the stream IS the contract — the response envelope does
 NOT wrap SSE. Event order: meta → evidence → delta* → [error] → citations →
@@ -30,7 +38,7 @@ import httpx
 
 from app.core.config import settings
 from app.core.errors import NotFoundError
-from app.db.gateway import aexecute_query
+from app.db.gateway import aexecute_query, aexecute_raw_select
 from app.services.embedding_service import embed_chunks
 
 logger = logging.getLogger(__name__)
@@ -64,15 +72,283 @@ _CITATION_RE = re.compile(r"\[(\d+)\]")
 _NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _WORD_RE = re.compile(r"[a-z]{3,}")
 
+# --- Table path: text-to-SQL over the restricted view (M3-F2, spec 06 step 2) ---
+SQL_SYSTEM_PROMPT = """You translate a question into ONE read-only SQL SELECT over the view vw_qa_cells.
+
+Hard rules (violations are rejected):
+- Output ONLY the SQL statement — no markdown fences, no explanations.
+- A single SELECT statement; the ';' character is forbidden.
+- Never use INSERT, UPDATE, DELETE, DROP, ALTER, GRANT or any DDL/DML.
+- Always end with LIMIT 200.
+- Numeric comparisons/aggregations go on value_numeric; label matching on column_name / value_text with ILIKE '%...%'.
+
+vw_qa_cells columns (spec 06): table_id, table_title, document_id, doc_filename, page_number, row_index, col_index, column_name, value_text, value_numeric.
+row_index 0 is the header row; cells carry their column's header text in column_name."""
+
+SQL_FEW_SHOTS = [
+    {
+        "role": "user",
+        "content": "What was Alpha Corp's operating expense in 2022?",
+    },
+    {
+        "role": "assistant",
+        "content": (
+            "SELECT column_name, value_text, value_numeric, table_id, table_title, "
+            "document_id, doc_filename, page_number, row_index, col_index "
+            "FROM vw_qa_cells "
+            "WHERE column_name ILIKE '%2022%' "
+            "AND table_id IN (SELECT table_id FROM vw_qa_cells WHERE value_text ILIKE '%alpha corp%') "
+            "LIMIT 200"
+        ),
+    },
+    {
+        "role": "user",
+        "content": "Compare Alpha and Beta in 2023.",
+    },
+    {
+        "role": "assistant",
+        "content": (
+            "SELECT column_name, value_text, value_numeric, table_id, table_title, "
+            "document_id, doc_filename, page_number, row_index, col_index "
+            "FROM vw_qa_cells "
+            "WHERE column_name ILIKE '%2023%' "
+            "AND table_id IN (SELECT table_id FROM vw_qa_cells WHERE value_text ILIKE '%alpha%' OR value_text ILIKE '%beta%') "
+            "LIMIT 200"
+        ),
+    },
+    {
+        "role": "user",
+        "content": "What is the total of all values for 2022?",
+    },
+    {
+        "role": "assistant",
+        "content": (
+            "SELECT SUM(value_numeric) AS total_value, column_name, doc_filename "
+            "FROM vw_qa_cells "
+            "WHERE column_name ILIKE '%2022%' AND value_numeric IS NOT NULL "
+            "GROUP BY column_name, doc_filename "
+            "LIMIT 200"
+        ),
+    },
+]
+
+_FORBIDDEN_SQL = re.compile(
+    r"\b(insert|update|delete|drop|alter|grant|revoke|truncate|create|copy|vacuum)\b",
+    re.IGNORECASE,
+)
+# ACCEPTED TRADE-OFF (lead decision, NIT 7): the keyword check also fires on
+# keywords INSIDE string literals — e.g. a legitimate ILIKE '%update%' filter
+# gets rejected, burning the repair attempt. Stripping literals before the
+# check was deferred as the cheapest honest option: the qa_readonly role
+# (V6) makes the security worst case a false rejection, not an escape, and
+# eval flakiness from literal-aware parsing costs more than an occasional
+# fallback.
+
+
+def _validate_sql(sql: str) -> str | None:
+    """Validate LLM-generated SQL; None = valid, otherwise the reason.
+
+    Enforces spec 06 step 2 exactly: single statement, starts with SELECT,
+    no ';' chains, forbidden keywords, mandatory LIMIT (≤ 200)."""
+    cleaned = sql.strip()
+    if ";" in cleaned:
+        return "contains ';' — only a single SELECT statement is allowed"
+    if not cleaned.upper().startswith("SELECT"):
+        return "must start with SELECT"
+    forbidden = _FORBIDDEN_SQL.search(cleaned)
+    if forbidden:
+        return f"contains forbidden keyword '{forbidden.group(1)}'"
+    limit = re.search(r"\bLIMIT\s+(\d+)\b", cleaned, re.IGNORECASE)
+    if not limit:
+        return "missing LIMIT (mandatory per spec 06)"
+    if int(limit.group(1)) > 200:
+        return "LIMIT must be at most 200"
+    return None
+
+
+def _strip_code_fences(text: str) -> str:
+    """LLMs love wrapping SQL in ```sql fences — strip them before validating."""
+    return re.sub(r"^```(?:sql)?\s*|\s*```$", "", text.strip(), flags=re.IGNORECASE).strip()
+
+
+async def _generate_sql(question: str, usage_out: dict[str, int], repair_error: str | None = None) -> str:
+    """One non-streaming chat call turning the question into SQL.
+
+    repair_error: validation failure from the previous attempt — fed back so
+    the model can fix itself (spec 06 allows ONE repair attempt).
+    Fills usage_out with token accounting (provider usage or estimate)."""
+    user_content = question
+    if repair_error:
+        user_content = (
+            f"{question}\n\nYour previous SQL was rejected: {repair_error}. "
+            "Return corrected SQL following the hard rules."
+        )
+    payload = {
+        "model": settings.CHAT_MODEL,
+        "stream": False,
+        "max_tokens": 300,
+        "messages": [
+            {"role": "system", "content": SQL_SYSTEM_PROMPT},
+            *SQL_FEW_SHOTS,
+            {"role": "user", "content": user_content},
+        ],
+    }
+    headers = {
+        "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
+        "X-Title": "PaperTrail",
+    }
+    url = f"{settings.OPENROUTER_BASE_URL.rstrip('/')}/chat/completions"
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.post(url, headers=headers, json=payload)
+    if response.status_code >= 400:
+        raise RuntimeError(f"OpenRouter SQL generation HTTP {response.status_code}: {response.text[:300]}")
+    body = response.json()
+    usage = body.get("usage") or {}
+    # ACCUMULATE (NIT 5): a repair attempt is a second real LLM call — its
+    # tokens must ADD to the first generation's, never overwrite them (NFR1).
+    usage_out["prompt_tokens"] = usage_out.get("prompt_tokens", 0) + int(
+        usage.get("prompt_tokens", len(json.dumps(payload)) // 4)
+    )
+    usage_out["completion_tokens"] = usage_out.get("completion_tokens", 0) + int(
+        usage.get("completion_tokens", 0)
+    )
+    content = body["choices"][0]["message"]["content"]
+    return _strip_code_fences(content)
+
+
+def _cells_to_markdown(cells: list[dict[str, Any]]) -> str:
+    """Render a table group's cells as a markdown grid (answer context)."""
+    grid: dict[int, dict[int, str]] = {}
+    for cell in cells:
+        row = grid.setdefault(int(cell["row_index"]), {})
+        row[int(cell["col_index"])] = cell["value_text"] or ""
+    if not grid:
+        return ""
+    max_col = max(col for row in grid.values() for col in row)
+    ordered_rows = [grid[r] for r in sorted(grid)]
+    header = [ordered_rows[0].get(col, "") for col in range(max_col + 1)]
+    lines = ["| " + " | ".join(header) + " |", "| " + " | ".join(["---"] * (max_col + 1)) + " |"]
+    for row in ordered_rows[1:]:
+        lines.append("| " + " | ".join(row.get(col, "") for col in range(max_col + 1)) + " |")
+    return "\n".join(lines)
+
+
+def _group_table_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Group query rows by table_id → ONE evidence item per table group.
+
+    Each item keeps full provenance (doc, page, table id/title) and carries
+    the rendered markdown as its `content` — so the existing citation
+    verifier (numbers/keywords in `content`) works unchanged on tables.
+    bbox is intentionally None: extraction stores tables without a bbox
+    today — provenance is page_number + table_id; page-level highlighting
+    is an M5 UI concern.
+    """
+    groups: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        group = groups.setdefault(row["table_id"], {
+            "table_id": row["table_id"],
+            "table_title": row.get("table_title"),
+            "document_id": row["document_id"],
+            "doc_filename": row["doc_filename"],
+            "page_number": row["page_number"],   # min page seen (rows arrive page-ordered per table)
+            "cells": [],
+        })
+        group["page_number"] = min(group["page_number"], row["page_number"])
+        group["cells"].append({
+            "row_index": row["row_index"],
+            "col_index": row["col_index"],
+            "column_name": row["column_name"],
+            "value_text": row["value_text"],
+            "value_numeric": row["value_numeric"],
+        })
+
+    evidence: list[dict[str, Any]] = []
+    for group in groups.values():
+        title = group["table_title"] or "table"
+        markdown = _cells_to_markdown(group["cells"])
+        evidence.append({
+            "chunk_id": None,                       # tables are not chunks
+            "document_id": group["document_id"],
+            "doc_filename": group["doc_filename"],
+            "page_number": group["page_number"],
+            "kind": "table",
+            "bbox": None,
+            "table_id": group["table_id"],
+            "table_title": title,
+            "content": f"Table '{title}':\n{markdown}",
+            "score": None,
+        })
+    return evidence
+
+
+async def _gather_table_evidence(
+    question: str,
+    usage_out: dict[str, int],
+) -> list[dict[str, Any]] | None:
+    """The table path (spec 06 step 2): generate → validate (1 repair) →
+    execute → group by table.
+
+    Returns None when the SQL path is unusable — the caller falls back to
+    the text path (spec 06 edge case: invalid after repair → text fallback,
+    failure logged).
+    """
+    try:
+        sql = await _generate_sql(question, usage_out)
+        error = _validate_sql(sql)
+        if error:
+            # ONE repair attempt (spec 06: "invalid after 2 repair attempts
+            # → fall back"; this is repair 1 of the 2 total generations).
+            logger.info("Generated SQL rejected (%s) — one repair attempt", error)
+            sql = await _generate_sql(question, usage_out, repair_error=error)
+            error = _validate_sql(sql)
+        if error:
+            logger.warning("Generated SQL invalid after repair (%s) — text-path fallback", error)
+            return None
+        rows = await aexecute_raw_select(sql, {})
+    except Exception as exc:
+        logger.warning("Table path failed (%s) — text-path fallback", exc)
+        return None
+    return _group_table_rows(rows)
+
 
 def route_question(question: str) -> str:
-    """Classify the question: 'table' | 'text' | 'both'.
+    """Classify the question: 'table' | 'text' | 'both' (spec 06 step 1).
 
-    M3-F2 lands the numeric-intent rules (metric words, comparisons,
-    aggregations → table path). Until then every question takes the text
-    path — wasted retrieval is cheap, a wrong path costs the answer (spec 06).
+    Rule-based and deterministic on purpose — cheap, auditable, no LLM call.
+    Word-boundary regex matching (not substrings) so e.g. "costly" doesn't
+    trigger the "cost" metric signal.
     """
-    return "text"
+    normalized = question.lower()
+
+    def _mentions(words: tuple[str, ...]) -> bool:
+        return any(re.search(rf"\b{re.escape(word)}\b", normalized) for word in words)
+
+    # Numeric intent (spec 06): metric words, question forms, comparisons,
+    # aggregations → exact table lookups.
+    table_intent = _mentions((
+        "revenue", "spend", "spent", "cost", "expense", "profit", "income",
+        "margin", "growth", "count", "total", "sum", "average", "mean",
+        "assets", "liabilities", "debt", "sales", "cash", "ebitda",
+        "how much", "how many", "compare", "compared", "vs", "versus",
+        "difference",
+    ))
+    # Narrative intent (spec 06): describe/summarize-style questions.
+    text_intent = _mentions((
+        "what", "describe", "summarize", "risk", "risks", "explain",
+        "discuss", "outlook", "strategy", "why", "which",
+    ))
+
+    if table_intent and text_intent:
+        # Signals conflict (e.g. "how much did we spend and what does it say
+        # about risks?") → both paths, merged evidence (spec 06 step 1).
+        return "both"
+    if table_intent:
+        return "table"
+    if text_intent:
+        return "text"
+    # Low confidence (no signals) → BOTH: wasted retrieval is cheap, a wrong
+    # path costs the answer (spec 06).
+    return "both"
 
 
 class _InsufficientMarkerFilter:
@@ -194,6 +470,7 @@ def _build_citation_records(
             "claim": claim,
             "document_id": item["document_id"],
             "page_number": item["page_number"],
+            "table_id": item.get("table_id"),   # set for table-route evidence
             "bbox": item["bbox"],
             "verified": _verify_claim(claim, item["content"]),
         })
@@ -206,8 +483,9 @@ async def _has_processed_documents() -> bool:
     return any(doc["status"] in ("ready", "partial") for doc in documents)
 
 
-async def _gather_evidence(question: str) -> tuple[list[dict[str, Any]], int]:
-    """Vector + keyword retrieval → RRF merge → top-8 evidence items.
+async def _gather_text_evidence(question: str) -> tuple[list[dict[str, Any]], int]:
+    """Text path (spec 06 step 2, text branch): vector + keyword retrieval →
+    RRF merge → top-8 evidence items.
 
     Returns (evidence, embedding_tokens_used)."""
     vectors, embedding_tokens = await asyncio.to_thread(embed_chunks, [question])
@@ -371,13 +649,36 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
             answer_parts.append(NO_DOCUMENTS_MESSAGE)
             yield _sse("citations", [])
         else:
-            evidence, embedding_tokens = await _gather_evidence(question)
-            tokens_in += embedding_tokens
+            # Route dispatch (spec 06 steps 1-2). `route` may be REASSIGNED
+            # to "text" when the table path falls back — the actual route
+            # lands in query_logs via sp_queries_complete.
+            evidence: list[dict[str, Any]] = []
+            if route in ("table", "both"):
+                sql_usage: dict[str, int] = {}
+                table_evidence = await _gather_table_evidence(question, sql_usage)
+                tokens_in += sql_usage["prompt_tokens"]
+                tokens_out += sql_usage["completion_tokens"]
+                if table_evidence is None:
+                    # Spec 06 edge: SQL unusable after the repair attempt →
+                    # fall back to the text path (failure already logged).
+                    # Also for "both": the actual work done is text-only, so
+                    # the log must say "text" (NIT 6 — same honesty rule).
+                    route = "text"
+                if table_evidence:
+                    evidence.extend(table_evidence)
+
+            if route in ("text", "both"):
+                text_evidence, embedding_tokens = await _gather_text_evidence(question)
+                tokens_in += embedding_tokens
+                # "both" = one numbered list, table blocks first (spec 06
+                # step 4 merge); the text list stays capped at top 8.
+                evidence.extend(text_evidence)
 
             # Evidence event carries PROVENANCE only — full content stays in
             # the prompt (the UI shows "looking at…" cards, not walls of text).
+            # .get: table-route items have no chunk_id (they cite tables).
             yield _sse("evidence", [
-                {key: item[key] for key in
+                {key: item.get(key) for key in
                  ("chunk_id", "document_id", "doc_filename", "page_number", "kind", "bbox")}
                 for item in evidence
             ])
@@ -405,7 +706,7 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
                 # marker draft still burned real tokens — they must land in
                 # the ledger (NFR1 accuracy on exactly the auditable queries).
                 tokens_in += chat_usage["prompt_tokens"]
-                tokens_out = chat_usage["completion_tokens"]
+                tokens_out += chat_usage["completion_tokens"]
                 if refused:
                     # Backend replaces the marker with the user-facing refusal.
                     yield _sse("delta", {"text": REFUSAL_MESSAGE})
@@ -424,8 +725,10 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
                             {"p_query_log_id": query_id, "p_citations": json.dumps(citations)},
                         )
                     yield _sse("citations", [
+                        # table_id is the ONLY provenance for table-route
+                        # chips (tables have no bbox) — M5 needs it.
                         {key: record[key] for key in
-                         ("document_id", "page_number", "bbox", "verified")}
+                         ("document_id", "page_number", "table_id", "bbox", "verified")}
                         for record in citations
                     ])
 
@@ -450,6 +753,10 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
                 "p_tokens_in": tokens_in,
                 "p_tokens_out": tokens_out,
                 "p_latency_ms": latency_ms,
+                # The route that was ACTUALLY used — the meta event carried
+                # the planned route, but a table-path fallback changes it
+                # (spec 06: fallback is logged, not silent).
+                "p_route": route,
             },
         )
     except Exception:

@@ -28,13 +28,17 @@ $$;
 
 -- Complete a query log entry (called after the draft stream ends, before
 -- the SSE done event — spec 06 step 5).
+-- p_route: the route ACTUALLY used — meta carries the planned route, but a
+-- table-path fallback (spec 06 edge case) silently changes it; the log must
+-- reflect reality, not the plan.
 CREATE OR REPLACE PROCEDURE sp_queries_complete(
     p_query_log_id bigint,
     p_answer       text,
     p_refused      boolean,
     p_tokens_in    integer,
     p_tokens_out   integer,
-    p_latency_ms   integer
+    p_latency_ms   integer,
+    p_route        text
 )
 LANGUAGE plpgsql
 AS $$
@@ -44,7 +48,8 @@ BEGIN
            refused    = p_refused,
            tokens_in  = COALESCE(p_tokens_in, 0),
            tokens_out = COALESCE(p_tokens_out, 0),
-           latency_ms = COALESCE(p_latency_ms, 0)
+           latency_ms = COALESCE(p_latency_ms, 0),
+           route      = COALESCE(p_route, route)
      WHERE query_log_id = p_query_log_id
        AND deleted_at IS NULL;
 END;
@@ -55,11 +60,11 @@ $$;
 -- KEPT on purpose — the honesty ledger (spec FR3/NFR2): a dropped claim
 -- must stay visible in the log, not vanish. bbox arrives as {x,y,w,h} or
 -- null; jsonb_strip_nulls turns JSON null into SQL NULL (same rule as
--- sp_ingestion_store_page). table_id stays NULL until the table path
--- (M3-F2) produces table citations.
+-- sp_ingestion_store_page). table_id is NULL for chunk citations and set
+-- for table-route citations (M3-F2).
 CREATE OR REPLACE PROCEDURE sp_queries_store_citations(
     p_query_log_id bigint,
-    p_citations    text    -- JSON: [{"claim","document_id","page_number","bbox","verified"}]
+    p_citations    text    -- JSON: [{"claim","document_id","page_number","table_id","bbox","verified"}]
 )
 LANGUAGE plpgsql
 AS $$
@@ -74,7 +79,7 @@ BEGIN
                 item->>'claim',
                 (item->>'document_id')::bigint,
                 (item->>'page_number')::int,
-                NULL,
+                (item->>'table_id')::bigint,   -- NULL-safe: absent key → SQL NULL
                 item->'bbox',
                 (item->>'verified')::boolean);
     END LOOP;
