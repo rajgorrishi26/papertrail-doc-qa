@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 
 from app.core.config import settings
+from worker.tasks.quality_gate import classify_rate_limit
 
 logger = logging.getLogger(__name__)
 
@@ -99,17 +100,18 @@ def _request_embeddings(texts: list[str]) -> dict[str, Any]:
         ) from exc
 
     if response.status_code == 429:
-        # Budget-aware classification (M3-F2.6): the headers tell a per-minute
-        # BURST (remaining > 0 → transient, backoff+retry) from a DAILY-CAP
-        # exhaustion (remaining = 0 → retrying is futile until reset — the
-        # worker's circuit breaker pauses the document on this type).
-        remaining_header = response.headers.get("x-ratelimit-remaining")
+        # Budget-aware classification (M3-F2.6, fixed after the live miss):
+        # the BODY is the PRIMARY signal — OpenRouter's free-tier 429s don't
+        # carry reliable remaining headers, but the body names the limit
+        # verbatim ("Rate limit exceeded: free-models-per-day"). Headers
+        # (remaining == 0) stay as the secondary signal. Daily → RateLimitDaily
+        # (the worker's circuit breaker pauses the document); burst → transient.
+        classification = classify_rate_limit(
+            response.headers.get("x-ratelimit-remaining"),
+            response.text,
+        )
         reset_header = response.headers.get("x-ratelimit-reset")
-        try:
-            remaining = int(remaining_header) if remaining_header is not None else None
-        except ValueError:
-            remaining = None   # unparseable header → treat as burst (retry), not a hard pause
-        if remaining == 0:
+        if classification == "daily":
             raise RateLimitDaily(
                 f"OpenRouter daily rate limit exhausted (resets at {reset_header or 'unknown'}).",
                 reset_header,

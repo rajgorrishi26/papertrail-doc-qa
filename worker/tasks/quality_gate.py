@@ -13,6 +13,36 @@ for real, not a parallel copy.
 # below it is conservative and keeps clean scans quiet.
 LOW_CONFIDENCE_OCR_THRESHOLD = 0.5
 
+# OpenRouter's free-tier 429 BODY names the exhausted limit verbatim
+# ("Rate limit exceeded: free-models-per-day"). WHY the body is the PRIMARY
+# signal: the per-limit headers (x-ratelimit-remaining) are unreliable/absent
+# on this tier — a live incident burned 7 pages of retries because the
+# classifier trusted headers that never said "0". (Kept in this pure module
+# so the boundary is testable without httpx — same pattern as the other
+# decision logic here.)
+DAILY_CAP_BODY_PHRASE = "free-models-per-day"
+
+
+def classify_rate_limit(remaining_header, body_text):
+    """Classify a 429: "daily" (cap exhausted — retrying is futile until the
+    window resets, the circuit breaker must pause) or "burst" (per-minute
+    limit — transient, backoff+retry).
+
+    Signals, in order: the BODY's daily-cap phrase (primary, reliable),
+    then the remaining-headers == 0 check (secondary, when present).
+    Unparseable/absent signals resolve to "burst" — a wrong "daily" pauses
+    a healthy document, a wrong "burst" merely wastes one retry cycle.
+    """
+    if body_text and DAILY_CAP_BODY_PHRASE in body_text.lower():
+        return "daily"
+    if remaining_header is not None:
+        try:
+            if int(remaining_header) == 0:
+                return "daily"
+        except ValueError:
+            pass
+    return "burst"
+
 
 def split_table_warning(page_number, prev_table_id, current_table_id, reason):
     """spec 05: table continues across a page break but the merge is

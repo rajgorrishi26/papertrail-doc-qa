@@ -18,6 +18,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from worker.tasks.quality_gate import (  # noqa: E402 — path set above
+    classify_rate_limit,
     figure_without_caption_warning,
     merge_verdict,
     ocr_confidence_warning,
@@ -120,6 +121,33 @@ def test_ocr_confidence_warning_boundary():
     assert ocr_confidence_warning(2, 0.5) is None
     assert ocr_confidence_warning(2, 0.9) is None
     assert ocr_confidence_warning(2, None) is None
+
+
+def test_classify_rate_limit_daily_via_body_phrase():
+    # The live miss: free-tier 429s carry NO usable remaining headers — the
+    # BODY names the limit ("free-models-per-day"). Body phrase alone must
+    # classify daily even with headers absent.
+    assert (
+        classify_rate_limit(None, '{"error":"Rate limit exceeded: free-models-per-day"}')
+        == "daily"
+    )
+
+
+def test_classify_rate_limit_daily_via_zero_remaining():
+    # Secondary signal: usable headers saying remaining = 0 → daily.
+    assert classify_rate_limit("0", '{"error":"Quota exceeded"}') == "daily"
+
+
+def test_classify_rate_limit_burst_via_headers():
+    # Per-minute burst: remaining > 0, body has no daily phrase → transient.
+    assert classify_rate_limit("5", "Rate limit exceeded, try again soon") == "burst"
+
+
+def test_classify_rate_limit_unparseable_signals_resolve_burst():
+    # Wrong "daily" pauses a healthy document; wrong "burst" wastes one retry
+    # cycle — ambiguity must resolve to burst (documented in quality_gate).
+    assert classify_rate_limit("not-a-number", '{"error":"hmm"}') == "burst"
+    assert classify_rate_limit(None, None) == "burst"
 
 
 if __name__ == "__main__":
