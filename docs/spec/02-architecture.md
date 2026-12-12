@@ -35,7 +35,7 @@
         │                      ┌────────▼────────────┐
         └──────────────────────┤  OpenRouter (free)  │
    chat draft + verification   │  chat + vision      │
-                               │  embed + rerank     │
+                               │  embed (local MiniLM)│
                                └─────────────────────┘
 ```
 
@@ -49,7 +49,7 @@
 
 1. **Router** (rule-based, no LLM): numeric/comparison/aggregation pattern → table path; narrative → text path; low confidence → both.
 2. **Table path:** LLM (OpenRouter) translates the question into a read-only SQL query over a restricted view of `table_cells`; validated (SELECT only, LIMIT enforced) and executed; results carry cell → table → page provenance.
-3. **Text path:** vector top-20 (pgvector) + keyword top-20 (tsvector) → Reciprocal Rank Fusion → **reranker model (OpenRouter)** → keep top 8 chunks.
+3. **Text path:** vector top-20 (pgvector) + keyword top-20 (tsvector) → Reciprocal Rank Fusion → keep top 8 chunks. (Reranker stage deferred — OpenRouter serves no reranker models; enhancement note in ARCHITECTURE.md.)
 4. **Context assembly:** evidence items are labeled with their provenance ids.
 5. **Draft:** OpenRouter chat model streams an answer that must cite `[doc, page, table/region]` per claim, strictly from evidence.
 6. **Verification:** each citation is checked against stored evidence (numbers must match cited cells/tables; claims must be supported by the cited chunk). Unverifiable claims are removed.

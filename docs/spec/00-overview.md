@@ -27,8 +27,8 @@ Rationale and trade-offs live in `ARCHITECTURE.md` (project root, deliverable).
 | Database | Postgres + pgvector (vectors) + tsvector (keyword search) |
 | Data access | psycopg pool + `execute_query(kind, name, params)` gateway — no ORM; Flyway-managed functions/procedures |
 | Extraction | Docling (text, tables, figures, OCR fallback, page+bbox provenance) |
-| AI (all via OpenRouter) | free-tier models: chat + vision (one VL model), embeddings, reranker — model ids in `.env` |
-| Embeddings | OpenRouter embedding model — batched per page, paced, never re-embedded unless page content changed |
+| AI — chat + vision | OpenRouter free model `meta/muse-ember-1.1:free` (verified in live catalog; text+image input covers chat AND figure captions) |
+| Embeddings | Local `sentence-transformers` MiniLM, 384 dims — OpenRouter serves NO embedding models (verified against live catalog); reranker deferred as enhancement |
 | Background jobs | Celery + Redis |
 | Frontend | Next.js + Tailwind + PDF.js (react-pdf) |
 | Streaming | SSE |
