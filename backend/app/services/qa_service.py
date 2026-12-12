@@ -750,8 +750,10 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
                 # Token accounting BEFORE the refusal split: a refused-via-
                 # marker draft still burned real tokens — they must land in
                 # the ledger (NFR1 accuracy on exactly the auditable queries).
-                tokens_in += chat_usage["prompt_tokens"]
-                tokens_out += chat_usage["completion_tokens"]
+                # .get with defaults: failed calls (429/empty body) return no
+                # usage at all — the ledger records zeros, not a crash.
+                tokens_in += chat_usage.get("prompt_tokens", 0)
+                tokens_out += chat_usage.get("completion_tokens", 0)
                 if refused:
                     # Backend replaces the marker with the user-facing refusal.
                     yield _sse("delta", {"text": REFUSAL_MESSAGE})
