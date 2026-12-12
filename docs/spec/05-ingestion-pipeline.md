@@ -3,7 +3,7 @@
 ## Stage diagram
 
 ```
-Upload → validate PDF → hash check (SHA-256; duplicate → 409, zero processing) → store file → detect page count
+Upload → validate PDF → hash check (SHA-256; duplicate → 409, zero processing) → count pages (fail fast on corrupt PDF) → store file → register document + per-page units
       → create documents row (status=queued)
       → create ingestion_units: one per page (status=pending)
       → enqueue page jobs to Redis

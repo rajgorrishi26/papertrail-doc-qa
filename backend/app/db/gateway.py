@@ -32,6 +32,12 @@ def _build_call(kind: str, name: str, params: dict[str, Any]) -> str:
     if not _SAFE_NAME.match(name):
         raise ValueError(f"Illegal DB object name: {name!r}")
 
+    # Parameter keys are interpolated as SQL identifiers too ("key => %(...)s"),
+    # so they get the same whitelist — defense in depth, same reason as above.
+    for key in params:
+        if not _SAFE_NAME.match(key):
+            raise ValueError(f"Illegal DB parameter name: {key!r}")
+
     if params:
         args = ", ".join(f"{key} => %({key})s" for key in params)
         call = f"{name}({args})"
@@ -51,7 +57,11 @@ def execute_query(kind: str, name: str, params: dict[str, Any] | None = None):
 
     Returns:
         read  → list[dict] — one dict per row (column name → value)
-        write → None (procedures return no rows; transaction commits on exit)
+        write → None for a plain procedure; for a procedure with an INOUT
+                parameter (e.g. sp_documents_create handing back the new
+                document id), Postgres returns the INOUT values as a one-row
+                result set — so cur.description IS set, and we fetch it the
+                same way as a read. The transaction commits on exit either way.
     """
     params = params or {}
     sql = _build_call(kind, name, params)

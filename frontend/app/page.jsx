@@ -15,8 +15,24 @@ async function getHealth() {
   }
 }
 
+// Stopgap for M1: prove the documents API is wired. PRE-AUTH STOPGAP —
+// M1A's JWT guard will reject this unauthenticated fetch; replace at M1A/M4.
+// The real Document Library UI replaces this in M4 (docs/spec/07-frontend-spec.md).
+async function getDocumentCount() {
+  const base = process.env.BACKEND_URL || "http://backend:8000";
+  try {
+    const response = await fetch(`${base}/api/documents`, { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const documents = await response.json();
+    return documents.length;
+  } catch {
+    return null;
+  }
+}
+
 export default async function HomePage() {
   const health = await getHealth();
+  const documentCount = await getDocumentCount();
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
@@ -32,6 +48,15 @@ export default async function HomePage() {
           <p className="mt-1 text-amber-400">
             ⏳ backend unreachable (is `docker compose up` finished?)
           </p>
+        )}
+      </div>
+
+      <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
+        <p className="font-semibold">Documents</p>
+        {documentCount === null ? (
+          <p className="mt-1 text-amber-400">⏳ documents API unreachable</p>
+        ) : (
+          <p className="mt-1 text-gray-200">{documentCount} in the library</p>
         )}
       </div>
 

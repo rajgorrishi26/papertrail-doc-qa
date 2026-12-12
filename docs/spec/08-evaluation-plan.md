@@ -41,6 +41,13 @@ Harness: pytest script (`backend/tests/eval_suite.py`) calls the live API for ea
 - `GET /eval/runs/{run_id}` + `/eval` screen render pass/fail with details (expected vs actual, citation verification results).
 - Question rows are seeded in `eval_questions` once the corpus is fixed, with `expected_facts` filled from the actual documents (ground truth read manually from the PDFs, not from the system itself).
 
+## Test reporting (Excel — decided)
+
+- After every test round (feature tests AND the final evaluation suite), the TESTER generates an Excel report: `tests/reports/<run-name>.xlsx`.
+- Columns: **Run ID | Date | Feature | Scenario ID | Scenario description | Input | Expected result | Actual result | PASS/FAIL | Evidence** (evidence = the observed output/SQL row/log line).
+- One sheet per feature, plus a summary sheet (total pass/fail counts). Generated with openpyxl.
+- These reports stay in the repo — they are submission evidence for Deliverable 3 alongside the automated suite.
+
 ## Out-of-scope but noted
 
 - LLM-as-judge scoring for narrative fluency — nice-to-have, not required for pass/fail.

@@ -87,6 +87,19 @@ One repo, one clone, one `docker compose up`. FE and BE share no code — the HT
 - Business *thinking* (question routing, OpenRouter calls, verification) stays in Python services; the DB owns its *data operations* — including `fn_chunks_search` (vector + keyword search) which lives next to the data it searches.
 - Flyway runs as a one-shot container after Postgres is healthy, before backend/worker start: fresh clone → `docker compose up` → database fully built, zero manual steps.
 
+## Function/SP return contract (JSON — decided)
+
+- Every read function (`fn_*`) returns **exactly one jsonb value**: a JSON **object** for a single entity, a JSON **array** for lists. The gateway unwraps the single jsonb column and hands the caller the parsed dict/list.
+- Every write procedure (`sp_*`) reports its result through a single `INOUT p_result jsonb` parameter (e.g. `{"document_id": 42}` on success, `{"duplicate": true, "existing_document_id": 7, "existing_filename": "a.pdf"}` on conflict) — no exception coupling across the boundary; the service maps the JSON to its typed errors.
+- **Exception:** the `vw_qa_cells` view stays tabular — the text-to-SQL path (spec 06) generates queries against a relational view; that is its purpose. Views are not functions.
+
+## Logging (decided)
+
+- Python `logging` configured in `app/core/logging.py`: format `timestamp LEVEL [module] message`; console handler (visible in `docker compose logs`) + **RotatingFileHandler** writing to `storage/logs/backend.log` (backend) and `storage/logs/worker.log` (worker) — 10 MB per file, 5 backups (the `storage/` volume persists them).
+- Request logging middleware: every API request logs method, path, status code, duration_ms.
+- Worker: every task logs start/finish/duration and the unit it processed; failures log the full error.
+- Level from env (`LOG_LEVEL`, default INFO). Logs are debug evidence — "no silent data loss" extends here: warnings and errors always carry context.
+
 ## Concurrency & scaling notes (feeds ARCHITECTURE.md)
 
 - Ingestion units are per-page jobs on Redis; workers are stateless — run 1 or 8, no code change.

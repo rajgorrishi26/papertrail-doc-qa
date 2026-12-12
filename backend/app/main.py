@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.routes import health
+from app.api.routes import documents, health
 from app.core.config import settings
 from app.db.pool import close_pool, init_pool
 
@@ -32,6 +32,7 @@ app = FastAPI(
 )
 
 app.include_router(health.router)
+app.include_router(documents.router)
 
 # Future routers (added by their feature commits, per the development workflow):
-#   auth  (M1A), documents (M1), queries (M3), stats (M6), eval (M6)
+#   auth (M1A), queries (M3), stats (M6), eval (M6)
