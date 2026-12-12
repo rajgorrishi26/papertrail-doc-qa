@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from app.db.gateway import execute_query
+from app.services.embedding_service import OpenRouterError, embed_chunks
 from worker.celery_app import celery_app
 from worker.tasks.docling_engine import get_converter
 
@@ -54,11 +55,15 @@ SKIP_LABELS = {"page_header", "page_footer", "footnote"}
 def _is_retryable(exc: Exception) -> bool:
     """Classify failures: transient (retry) vs permanent (give up).
 
-    Retryable = infrastructure flakiness (timeouts, lost connections) where a
-    second attempt plausibly succeeds. Everything else — corrupt PDFs, code
-    bugs — fails permanently rather than burning 3 attempts. 429/backoff
-    pacing arrives with Feature 3 (rate limiter).
+    Retryable = infrastructure flakiness (timeouts, lost connections, OpenRouter
+    rate limits/server errors) where a second attempt plausibly succeeds.
+    Everything else — corrupt PDFs, code bugs, config errors — fails
+    permanently rather than burning 3 attempts.
     """
+    # OpenRouter failures carry their own verdict (429/5xx/network → retryable;
+    # bad key/model/dimensions → not) — trust the client's classification.
+    if isinstance(exc, OpenRouterError):
+        return exc.retryable
     # Missing version file is unhealable — retrying cannot make the row or
     # the file appear. Check BEFORE the OSError branch: FileNotFoundError
     # IS an OSError subclass, and without this guard it would burn all 3
@@ -114,7 +119,8 @@ def _group_chunks(text_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
     Adjacent blocks are concatenated in reading order; the chunk keeps the
     bbox of its FIRST block (spec 05: "bbox of first block kept") so a
-    citation jumps to where the passage starts.
+    citation jumps to where the passage starts. kind comes from the first
+    block too — a caption that opens a passage labels the whole chunk.
     """
     grouped: list[dict[str, Any]] = []
     buffer: list[dict[str, Any]] = []
@@ -126,11 +132,19 @@ def _group_chunks(text_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         buffer.append(item)
         words = sum(len(b["content"].split()) for b in buffer)
         if words >= CHUNK_TARGET_WORDS:
-            grouped.append({"content": " ".join(b["content"] for b in buffer), "bbox": buffer[0]["bbox"]})
+            grouped.append({
+                "content": " ".join(b["content"] for b in buffer),
+                "bbox": buffer[0]["bbox"],
+                "kind": buffer[0].get("kind", "prose"),
+            })
             buffer = []
 
     if buffer:  # flush the tail — even short final chunks are content
-        grouped.append({"content": " ".join(b["content"] for b in buffer), "bbox": buffer[0]["bbox"]})
+        grouped.append({
+            "content": " ".join(b["content"] for b in buffer),
+            "bbox": buffer[0]["bbox"],
+            "kind": buffer[0].get("kind", "prose"),
+        })
     return grouped
 
 
@@ -176,7 +190,10 @@ def _extract_page(pdf_bytes: bytes, page_number: int, figures_dir: Path) -> dict
         })
 
     chunk_rows = [
-        {"content": c["content"], "bbox": c["bbox"], "kind": c["kind"], "confidence": 1.0}
+        # Defensive .get: every chunk payload MUST carry kind (the store
+        # procedure reads items->>'kind') — a missing key must degrade to
+        # 'prose', never KeyError the task.
+        {"content": c["content"], "bbox": c["bbox"], "kind": c.get("kind", "prose"), "confidence": 1.0}
         for c in _group_chunks(text_items)
     ]
 
@@ -347,6 +364,20 @@ def process_page(self, document_id: int, version_no: int, page_number: int) -> s
         # 4) Extract + store EVERYTHING through one atomic write (idempotent
         #    replace — a redelivered page overwrites its old content).
         payloads = _extract_page(pdf_bytes, page_number, figures_dir)
+
+        # 4b) Embed BEFORE storing — chunks reach the DB only WITH their
+        # vectors. WHY: a NULL embedding is invisible to vector search
+        # (spec 06 correctness), so a failed embed aborts the page (→ retry
+        # path) instead of storing an unsearchable half. All chunks of the
+        # page go in ONE batched request (spec 05). The "never re-embed
+        # unless content changed" rule holds at the flow level: M2's update
+        # flow reuses unchanged pages (page-hash diff) before this task runs.
+        embeddings, tokens_used = embed_chunks(
+            [chunk["content"] for chunk in payloads["chunks"]]
+        )
+        for chunk, vector in zip(payloads["chunks"], embeddings):
+            chunk["embedding"] = vector
+
         execute_query(
             "write",
             "sp_ingestion_store_page",
@@ -357,6 +388,7 @@ def process_page(self, document_id: int, version_no: int, page_number: int) -> s
                 "p_page_hash": payloads["page_hash"],
                 "p_is_scanned": payloads["is_scanned"],
                 "p_ocr_confidence": payloads["ocr_confidence"],
+                "p_tokens_used": tokens_used,   # NFR1: per-document token ledger
                 "p_chunks": json.dumps({"chunks": payloads["chunks"]}),
                 "p_tables": json.dumps({"tables": payloads["tables"]}),
                 "p_figures": json.dumps({"figures": payloads["figures"]}),

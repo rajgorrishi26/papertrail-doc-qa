@@ -112,13 +112,17 @@ $$;
 -- JSON payloads the Python side built with json.dumps.
 --
 -- Payload shapes (parsed with ::jsonb):
---   p_chunks   {"chunks":[{"content","kind","bbox":{x,y,w,h}|null,"confidence"}]}
+--   p_chunks   {"chunks":[{"content","kind","bbox":{x,y,w,h}|null,"confidence",
+--                          "embedding":[floats]}]}
 --   p_tables   {"tables":[{"title","page_start","page_end","n_rows","n_cols",
 --                         "markdown","status","confidence","warning",
 --                         "cells":[{"row_index","col_index","column_name",
 --                                   "value_text","value_numeric","page_number"}]}]}
 --   p_figures  {"figures":[{"bbox":{...}|null,"file_path","caption"}]}
 --   p_warnings [{"kind","message","page_number"}]
+--
+-- p_tokens_used: OpenRouter usage reported for THIS page's embedding call —
+-- accumulated into documents.tokens_used in the same transaction (NFR1).
 --
 -- NOTE: warnings has no version_no column (spec 03) — replace-by page is
 -- correct for v1 ingestion; the M2 update flow re-checks this rule.
@@ -130,6 +134,7 @@ CREATE OR REPLACE PROCEDURE sp_ingestion_store_page(
     p_page_hash      text,
     p_is_scanned     boolean,
     p_ocr_confidence real,     -- Docling ocr_score; NULL when page wasn't OCR'd
+    p_tokens_used    integer,  -- OpenRouter tokens for this page's embedding call
     p_chunks         text,     -- JSON string (gateway params are text on the wire)
     p_tables         text,
     p_figures        text,
@@ -206,15 +211,20 @@ BEGIN
                   has_warnings    = EXCLUDED.has_warnings,
                   last_error      = NULL;
 
-    -- 3) Prose chunks (embeddings stay NULL — Feature 3 fills them).
+    -- 3) Prose chunks. The embedding arrives as a JSON float array; pgvector
+    --    accepts exactly that array's text form ('[0.1,0.2,…]'), so the cast
+    --    is direct — and the vector(2048) column (V4) enforces the dimension.
+    --    Chunks WITHOUT an embedding key (post jsonb_strip_nulls) would get
+    --    SQL NULL — the task guarantees embeddings and never stores without.
     FOR item IN SELECT * FROM jsonb_array_elements(v_chunks)
     LOOP
         INSERT INTO chunks (document_id, version_no, page_number, kind,
-                            content, bbox, confidence)
+                            content, embedding, bbox, confidence)
         VALUES (p_document_id, p_version_no, p_page_number,
                 COALESCE(item->>'kind', 'prose'),
                 item->>'content',
-                item->'bbox',               -- already {x,y,w,h} or SQL NULL
+                (item->'embedding')::text::vector,
+                item->'bbox',               -- {x,y,w,h} or SQL NULL (nulls stripped)
                 (item->>'confidence')::real);
     END LOOP;
 
@@ -271,6 +281,13 @@ BEGIN
                 item->>'kind',
                 item->>'message');
     END LOOP;
+
+    -- 7) Token ledger: this page's OpenRouter usage lands in the same
+    --    transaction as the content it paid for (NFR1 — per-document totals).
+    UPDATE documents
+       SET tokens_used = tokens_used + COALESCE(p_tokens_used, 0)
+     WHERE document_id = p_document_id
+       AND deleted_at IS NULL;
 END;
 $$;
 
