@@ -77,6 +77,14 @@ Each milestone has a definition of done. Do not start the next milestone until e
 
 ## Development workflow (agreed with user)
 
+**Three-agent quality pipeline** — every feature passes through three roles before it lands:
+
+1. **CODER** — writes the feature per spec: clean, commented, one responsibility per file; self-checks syntax; never commits.
+2. **REVIEWER** — reviews the changed files against spec + checklist (correctness, security, architecture, readability); verdict APPROVE / NEEDS_CHANGES with tagged findings; never edits code.
+3. **TESTER** — verifies the feature against its acceptance criteria with real evidence (endpoints, DB state, logs); PASS/FAIL per check; never fixes code.
+
+The LEAD coordinates: assigns the task → coder implements → reviewer approves → tester passes → LEAD commits `feat(scope): …` on `develop` → push. A feature commit exists only after all three gates.
+
 **Branches**
 - `main` — stable only: project skeleton + milestone merges. Every commit here is tested and working.
 - `develop` — all development happens here; created from `main` right after the skeleton lands.
