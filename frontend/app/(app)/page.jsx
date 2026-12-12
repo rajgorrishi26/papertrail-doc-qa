@@ -1,8 +1,8 @@
 "use client";
-// Screen 1 — Document Library (spec 07): upload zone + document grid.
-// Client component: uploads and live 3s polling need the browser. Data flows
-// ONE way — hooks own fetching (useDocuments), components render from props
-// (same discipline as the backend's routes → services → gateway).
+// Screen 1 — Document Library (spec 07, design language v2): upload line +
+// compact row list. Client component: uploads and live 3s polling need the
+// browser. Data flows ONE way — hooks own fetching (useDocuments), components
+// render from props (same discipline as the backend's routes → services → gateway).
 
 import { useCallback, useEffect, useState } from "react";
 import DocumentCard from "../components/library/DocumentCard";
@@ -18,7 +18,7 @@ export default function LibraryPage() {
   const [health, setHealth] = useState(null);
   const [retryingId, setRetryingId] = useState(null);
 
-  // Small health line (kept from the M0 placeholder — proves API reach).
+  // Small health line (kept from M0 — proves API reach, muted per v2).
   useEffect(() => {
     fetchHealth()
       .then(setHealth)
@@ -41,32 +41,33 @@ export default function LibraryPage() {
     }
   };
 
+  const needsAttention = documents.filter(
+    (doc) => doc.status === "failed" || doc.status === "partial" || (doc.warning_count ?? 0) > 0,
+  ).length;
+
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-bold">Document Library</h1>
-        {health ? (
-          <span className={health.overall === "ok" ? "text-xs text-green-500" : "text-xs text-amber-500"}>
-            API {health.overall} · db {health.db} · redis {health.redis}
-          </span>
-        ) : (
-          <span className="text-xs text-gray-600">API unreachable</span>
-        )}
+    <div className="mx-auto max-w-4xl py-4">
+      <div className="mb-2.5 flex items-center justify-between">
+        <h1 className="text-[13px] font-semibold">Documents</h1>
+        <span className="num text-[12px] text-[#8b949e]">
+          {loaded
+            ? `${documents.length}${needsAttention ? ` · ${needsAttention} need attention` : ""}`
+            : ""}
+          {health ? ` · API ${health.overall}` : " · API unreachable"}
+        </span>
       </div>
 
       <UploadZone onUploaded={bump} />
 
-      {error && (
-        <p className="rounded bg-red-950 p-3 text-sm text-red-300">{error}</p>
-      )}
+      {error && <p className="mb-2 text-xs text-[#c75a5a]">{error}</p>}
 
       {loaded && documents.length === 0 && !error && (
-        <p className="text-sm text-gray-500">
+        <p className="rounded border border-[#262b31] bg-[#16191d] p-3 text-xs text-[#8b949e]">
           No documents yet — upload a PDF to get started.
         </p>
       )}
 
-      <div className="space-y-3">
+      <div className="rounded border border-[#262b31]">
         {documents.map((doc) => (
           <DocumentCard
             key={doc.id}

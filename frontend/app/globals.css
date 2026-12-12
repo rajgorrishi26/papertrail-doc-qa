@@ -2,4 +2,69 @@
 @tailwind components;
 @tailwind utilities;
 
-/* PaperTrail base look: dark, calm, readable. Fine-tuning arrives with M4. */
+/* ============================================================
+   PaperTrail base — design language v2 (spec 07, anti-AI-look):
+   dense developer-tool aesthetic (Linear/GitHub reference).
+   Surfaces: page #0f1113, panels #16191d, hairlines #262b31,
+   radius ≤ 4px, ONE accent #d4a72c. Base font 13px, system stack.
+   Shared primitives live here so components stay small.
+   ============================================================ */
+
+html {
+  font-size: 13px;
+}
+
+body {
+  background: #0f1113;
+  color: #d7dde3;
+  font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+/* Status = small colored DOT + muted text (one per row, spec v2).
+   v2 tension RESOLVED (recorded by review): warning/failed flags MAY add a
+   2nd/3rd colored element per row; the muted tones below are the accepted
+   ceiling — don't "fix" toward more color OR toward gray-only blindly. */
+.st {
+  font-size: 11.5px;
+}
+.st::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+.st.ready::before { background: #4a9e5c; }
+.st.processing::before { background: #4a8fd4; }
+.st.partial::before { background: #c7a44a; }
+.st.failed::before { background: #c75a5a; }
+.st.queued::before { background: #6e7681; }
+
+/* Hairline buttons (mockup .btn) — quiet, no fills brighter than #1b1f24. */
+.btn {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid #2f353d;
+  background: #1b1f24;
+  color: #d7dde3;
+  cursor: pointer;
+}
+.btn:hover { border-color: #3d444d; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn.acc { border-color: #5a4a1a; background: #2a2413; color: #d4a72c; }
+
+/* Figures everywhere use tabular numerals (spec v2 density rules). */
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: #8b949e; }
+
+/* Inline stroke icons (lucide-style, no emoji — spec v2 rule 1). */
+.icon {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.5;
+  vertical-align: -2px;
+}

@@ -1,87 +1,73 @@
 "use client";
-// Expandable detail panel (spec 07 Screen 1): per-page statuses, extracted
-// tables with markdown preview, warnings (kind + page + message), and the
-// token/second stats. Owns its fetching — the card stays cheap; loads once
-// on expand, and the parent can refresh it via a `version` prop change.
+// Expandable detail panel (spec 07 Screen 1, v2 look): per-page statuses,
+// extracted tables with markdown preview, warnings (kind + page + message),
+// and the token/second ledger. Fetching lives in hooks/useDocumentDetail
+// (components render from hooks — spec 07 rule); loads once on expand, and
+// the parent refreshes it via a `version` bump.
 
-import { useEffect, useState } from "react";
-import { ApiError, fetchDocumentDetail } from "../../lib/api";
+import { useDocumentDetail } from "../../hooks/useDocumentDetail";
 
-// Page chip colors mirror the status map (page statuses: pending/processing/
-// done/failed/removed — spec 03).
-const PAGE_STYLES = {
-  done: "bg-green-900 text-green-300",
-  processing: "bg-blue-900 text-blue-300",
-  pending: "bg-gray-800 text-gray-400",
-  failed: "bg-red-900 text-red-300",
-  removed: "bg-gray-800 text-gray-600 line-through",
+// Page cells: muted text + status color, tabular numbers (v2: no big chips).
+const PAGE_COLORS = {
+  done: "text-[#4a9e5c]",
+  processing: "text-[#4a8fd4]",
+  pending: "text-[#6e7681]",
+  failed: "text-[#c75a5a]",
+  removed: "text-[#6e7681] line-through",
 };
 
 const WARNING_KIND_LABELS = {
-  split_table: "Split table",
-  low_confidence_ocr: "Low-confidence OCR",
-  unparseable_section: "Unparseable section",
-  figure_without_caption: "Figure without caption",
-  other: "Warning",
+  split_table: "split table",
+  low_confidence_ocr: "low-confidence OCR",
+  unparseable_section: "unparseable section",
+  figure_without_caption: "figure without caption",
+  other: "warning",
 };
 
-export default function DocumentDetails({ documentId, version = 0 }) {
-  const [detail, setDetail] = useState(null);
-  const [error, setError] = useState(null);
+function SectionLabel({ children }) {
+  return <p className="mb-1 text-[11px] uppercase tracking-wide text-[#8b949e]">{children}</p>;
+}
 
-  // Re-fetch when the panel opens (or version bumps, e.g. after a retry).
-  useEffect(() => {
-    let cancelled = false;
-    setError(null);
-    fetchDocumentDetail(documentId)
-      .then((data) => {
-        if (!cancelled) setDetail(data);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to load details.");
-      });
-    return () => {
-      cancelled = true;   // unmount race: don't set state after close
-    };
-  }, [documentId, version]);
+export default function DocumentDetails({ documentId, version = 0 }) {
+  const { detail, error } = useDocumentDetail(documentId, version);
 
   if (error) {
-    return <p className="mt-3 rounded bg-gray-950 p-3 text-sm text-red-400">{error}</p>;
+    return <p className="text-xs text-[#c75a5a]">{error}</p>;
   }
   if (!detail) {
-    return <p className="mt-3 text-sm text-gray-500">Loading details…</p>;
+    return <p className="text-xs text-[#6e7681]">Loading details…</p>;
   }
 
   return (
-    <div className="mt-3 space-y-4 rounded bg-gray-950 p-3 text-sm">
-      {/* Pages — one chip per page, colored by checkpoint status. */}
+    <div className="space-y-3 rounded border border-[#262b31] bg-[#131619] p-3 text-[12.5px]">
+      {/* Pages — one muted number per page, colored by checkpoint status. */}
       <div>
-        <p className="mb-1 font-medium text-gray-300">Pages</p>
-        <div className="flex flex-wrap gap-1">
+        <SectionLabel>Pages</SectionLabel>
+        <div className="num flex flex-wrap gap-x-2 gap-y-1">
           {detail.pages.map((page) => (
             <span
               key={page.page_number}
               title={`Page ${page.page_number}: ${page.status}${page.has_warnings ? " (warnings)" : ""}`}
-              className={`rounded px-1.5 py-0.5 text-xs ${PAGE_STYLES[page.status] || PAGE_STYLES.pending}`}
+              className={PAGE_COLORS[page.status] || PAGE_COLORS.pending}
             >
               {page.page_number}
             </span>
           ))}
-          {detail.pages.length === 0 && <span className="text-gray-500">No pages recorded.</span>}
+          {detail.pages.length === 0 && <span className="text-[#6e7681]">No pages recorded.</span>}
         </div>
       </div>
 
       {/* Tables — markdown preview per extracted grid (spec FR4). */}
       <div>
-        <p className="mb-1 font-medium text-gray-300">
-          Tables {detail.tables.length === 0 && <span className="font-normal text-gray-500">(none extracted)</span>}
-        </p>
+        <SectionLabel>
+          Tables {detail.tables.length === 0 && <span className="normal-case text-[#6e7681]">— none extracted</span>}
+        </SectionLabel>
         {detail.tables.map((table) => (
-          <div key={table.table_id} className="mb-2 rounded border border-gray-800 p-2">
-            <p className="text-xs text-gray-400">
+          <div key={table.table_id} className="mb-2 rounded border border-[#262b31] p-2">
+            <p className="num text-[11px] text-[#8b949e]">
               {table.title || "Untitled table"} · {table.status} · {table.n_rows ?? "?"}×{table.n_cols ?? "?"}
             </p>
-            <pre className="mt-1 overflow-x-auto whitespace-pre text-xs text-gray-200">
+            <pre className="num mt-1 overflow-x-auto whitespace-pre text-[11.5px] text-[#d7dde3]">
               {table.markdown}
             </pre>
           </div>
@@ -90,21 +76,21 @@ export default function DocumentDetails({ documentId, version = 0 }) {
 
       {/* Warnings — the honesty ledger (NFR2): kind + page + message. */}
       <div>
-        <p className="mb-1 font-medium text-gray-300">
-          Warnings {detail.warnings.length === 0 && <span className="font-normal text-gray-500">(none)</span>}
-        </p>
+        <SectionLabel>
+          Warnings {detail.warnings.length === 0 && <span className="normal-case text-[#6e7681]">— none</span>}
+        </SectionLabel>
         {detail.warnings.map((warning, index) => (
-          <p key={index} className="text-xs text-amber-300">
+          <p key={index} className="num text-xs text-[#c7a44a]">
             {WARNING_KIND_LABELS[warning.kind] || warning.kind}
-            {warning.page_number ? ` (page ${warning.page_number})` : ""}: {warning.message}
+            {warning.page_number ? ` (p.${warning.page_number})` : ""}:{" "}
+            <span className="text-[#8b949e]">{warning.message}</span>
           </p>
         ))}
       </div>
 
-      {/* Stats (NFR1): cost/ledger numbers for this document. */}
-      <p className="text-xs text-gray-500">
-        Tokens used: {detail.tokens_used ?? 0} · Processing time: {(detail.seconds_spent ?? 0).toFixed(1)}s ·
-        Version: {detail.current_version}
+      {/* Ledger (NFR1): cost/processing numbers for this document. */}
+      <p className="num text-[11px] text-[#8b949e]">
+        {detail.tokens_used ?? 0} tokens · {(detail.seconds_spent ?? 0).toFixed(1)}s · v{detail.current_version}
       </p>
     </div>
   );

@@ -12,6 +12,10 @@
 // with silent /auth/refresh on 401 and one retry — the envelope shape and
 // this function's signature are chosen so that change stays local.
 
+// Build-time note: NEXT_PUBLIC_* values are inlined into the browser bundle
+// by Next.js AT BUILD — the docker-compose build arg feeds it (see
+// frontend/Dockerfile). A runtime env var can never change this from the
+// client; non-localhost deploys set the build arg.
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 export class ApiError extends Error {

@@ -1,12 +1,32 @@
 "use client";
-// One document card (spec 07 Screen 1): identity, live status chip, progress
-// bar, warning/failed badges, and actions. The Details panel is a child
-// component that fetches its own detail when expanded (keeps this card cheap);
-// `version` bumps after mutations so open panels re-fetch.
+// One library row (spec 07 Screen 1 + design language v2): compact 38px grid
+// row — file icon, name + source, status dot, figures, inline flags, actions.
+// Details expand below the row as a second row (list, not card grid).
 
 import { useState } from "react";
 import StatusChip from "./StatusChip";
 import DocumentDetails from "./DocumentDetails";
+
+// Inline stroke icon (spec v2: no emoji) — the document glyph from the mockup.
+function FileIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="icon" aria-hidden="true">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6" />
+    </svg>
+  );
+}
+
+// Warning triangle (lucide-style) — replaces the retired ⚠ emoji.
+function WarnIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="icon" aria-hidden="true">
+      <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+      <path d="M12 9v4" />
+      <path d="M12 17h.01" />
+    </svg>
+  );
+}
 
 const SOURCE_LABELS = {
   edgar: "EDGAR",
@@ -19,8 +39,6 @@ export default function DocumentCard({ document: doc, onRetry, retrying, version
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [retryError, setRetryError] = useState(null);
 
-  const progress =
-    doc.pages_total > 0 ? Math.round(((doc.pages_done ?? 0) / doc.pages_total) * 100) : 0;
   const hasFailedPages = (doc.pages_failed ?? 0) > 0;
   const hasWarnings = (doc.warning_count ?? 0) > 0;
 
@@ -29,81 +47,93 @@ export default function DocumentCard({ document: doc, onRetry, retrying, version
     try {
       await onRetry(doc);
     } catch (err) {
-      // 409 while processing / network failure — show it on this card only.
+      // 409 while processing / network failure — show it on this row only.
       setRetryError(err.message);
     }
   }
 
   return (
-    <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="truncate font-medium text-gray-100" title={doc.filename}>
+    <div>
+      <div
+        className="grid items-center gap-2.5 border-b border-[#1d2126] px-3 text-[12.5px]"
+        style={{ gridTemplateColumns: "22px 2.2fr 150px 110px 170px 200px", height: "38px" }}
+      >
+        <span className="muted">
+          <FileIcon />
+        </span>
+
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate" title={doc.filename}>
             {doc.filename}
-          </p>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            <span className="rounded bg-gray-800 px-2 py-0.5 text-xs text-gray-400">
-              {SOURCE_LABELS[doc.source] || doc.source}
+          </span>
+          <span className="text-[11px] text-[#8b949e]">
+            {SOURCE_LABELS[doc.source] || doc.source}
+          </span>
+        </span>
+
+        <StatusChip document={doc} />
+
+        <span className="num text-[#8b949e]">
+          {/* Meta column = static facts only while processing — the chip
+              already owns "x/y" (dedupe decision); version needs the list
+              payload's current_version (added to fn_documents_list). */}
+          {doc.pages_total
+            ? `${doc.pages_total} pages${doc.status === "processing" ? "" : ` · v${doc.current_version ?? 1}`}`
+            : "—"}
+        </span>
+
+        <span className="text-[#8b949e]">
+          {hasWarnings && (
+            <span className="num">
+              <span className="text-[#c7a44a]">
+                <WarnIcon /> {doc.warning_count}
+              </span>{" "}
+              ·{" "}
             </span>
-            <StatusChip document={doc} />
-            {hasWarnings && (
-              <span className="rounded bg-amber-950 px-2 py-0.5 text-xs text-amber-300">
-                ⚠ {doc.warning_count} warning{doc.warning_count === 1 ? "" : "s"}
-              </span>
-            )}
-            {hasFailedPages && (
-              <span className="rounded bg-red-950 px-2 py-0.5 text-xs text-red-300">
-                {doc.pages_failed} page{doc.pages_failed === 1 ? "" : "s"} failed
-              </span>
-            )}
-          </div>
-        </div>
+          )}
+          {hasFailedPages && <span className="text-[#c75a5a] num">{doc.pages_failed} failed</span>}
+          {!hasWarnings && !hasFailedPages && "—"}
+        </span>
+
+        <span className="flex justify-end gap-1.5">
+          {/* Q&A workspace arrives in M5 — disabled placeholder until then. */}
+          <button type="button" className="btn" disabled title="Opens with the Q&A workspace (M5)">
+            Open Q&amp;A
+          </button>
+          {/* Version update arrives in M2 — roadmap placeholder, no dead calls. */}
+          <button type="button" className="btn" disabled title="Version update — arrives in M2">
+            Update
+          </button>
+          {hasFailedPages && (
+            // RETRY GOES LIVE IN M2 (POST /api/documents/{id}/retry doesn't
+            // exist yet): until then it's a placeholder — remove `disabled`
+            // (restore disabled={retrying}) in the M2 commit; handleRetry
+            // below stays wired so that flip is one line.
+            <button
+              type="button"
+              className="btn"
+              disabled
+              title="Retry failed pages — arrives in M2"
+              onClick={handleRetry}
+            >
+              Retry failed
+            </button>
+          )}
+          <button type="button" className="btn" onClick={() => setDetailsOpen((open) => !open)}>
+            {detailsOpen ? "Hide" : "Details"}
+          </button>
+        </span>
       </div>
 
-      {doc.status === "processing" && doc.pages_total > 0 && (
-        <div className="mt-3">
-          <div className="h-1.5 w-full overflow-hidden rounded bg-gray-800">
-            <div
-              className="h-full rounded bg-blue-500 transition-all"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
-          <p className="mt-1 text-xs text-gray-500">
-            {doc.pages_done ?? 0}/{doc.pages_total} pages
-          </p>
-        </div>
+      {retryError && (
+        <p className="px-3 pb-1 text-xs text-[#c75a5a]">{retryError}</p>
       )}
 
-      <div className="mt-3 flex items-center gap-2">
-        {/* Q&A workspace arrives in M5 — placeholder link until then. */}
-        <span
-          className="cursor-not-allowed rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-500"
-          title="Opens with the Q&A workspace (M5)"
-        >
-          Open Q&amp;A
-        </span>
-        {hasFailedPages && (
-          <button
-            type="button"
-            onClick={handleRetry}
-            disabled={retrying}
-            className="rounded border border-amber-700 px-3 py-1.5 text-xs text-amber-300 hover:bg-amber-950 disabled:opacity-50"
-          >
-            {retrying ? "Retrying…" : "Retry"}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => setDetailsOpen((open) => !open)}
-          className="rounded border border-gray-700 px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-800"
-        >
-          {detailsOpen ? "Hide details" : "Details"}
-        </button>
-      </div>
-
-      {retryError && <p className="mt-2 text-xs text-red-400">{retryError}</p>}
-
-      {detailsOpen && <DocumentDetails documentId={doc.id} version={version} />}
+      {detailsOpen && (
+        <div className="border-b border-[#1d2126] px-3 py-2">
+          <DocumentDetails documentId={doc.id} version={version} />
+        </div>
+      )}
     </div>
   );
 }

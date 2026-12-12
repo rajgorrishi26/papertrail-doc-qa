@@ -12,6 +12,7 @@ import logging
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.responses import error
@@ -41,6 +42,18 @@ app = FastAPI(
 app.include_router(health.router)
 app.include_router(documents.router)
 app.include_router(queries.router)
+
+# CORS — the BROWSER calls the API cross-origin: the frontend serves on
+# localhost:3000 and talks to the API on localhost:8000, and without this
+# middleware the browser's preflight fails and every response is blocked.
+# Server-side calls (compose network, worker) are same-origin-ish and don't
+# need it. Origins stay explicit — a public wildcard invites abuse.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # ---------------------------------------------------------------------------
 # Global exception handlers (spec 04 "Response envelope").

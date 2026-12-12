@@ -1,8 +1,8 @@
-// Root layout — every page inherits this header and dark theme.
+// Root layout — topbar per design language v2: wordmark + nav, no tagline,
+// no emoji logo. Only the Library is live; other screens land with their
+// milestones (M5 Q&A, M6 stats/eval) and stay muted/disabled until then.
 import "./globals.css";
 
-// Nav placeholders: only the Library is live; the other screens land with
-// their milestones (M5 Q&A, M6 stats/eval) — disabled until then (spec 07).
 const NAV_ITEMS = [
   { label: "Documents", href: "/", enabled: true },
   { label: "Q&A", href: "/qa", enabled: false, milestone: "M5" },
@@ -18,19 +18,19 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-gray-950 text-gray-100">
-        <header className="flex items-center justify-between border-b border-gray-800 px-6 py-4">
-          <span className="text-lg font-bold">📜 PaperTrail</span>
-          <nav className="flex items-center gap-4 text-sm">
+      <body>
+        <header className="flex h-10 items-center gap-4 border-b border-[#262b31] bg-[#131619] px-4">
+          <span className="text-[13px] font-semibold tracking-wide">PaperTrail</span>
+          <nav className="flex items-center gap-3.5 text-xs">
             {NAV_ITEMS.map((item) =>
               item.enabled ? (
-                <a key={item.label} href={item.href} className="text-gray-200 hover:text-white">
+                <a key={item.label} href={item.href} className="text-[#d7dde3] hover:text-white">
                   {item.label}
                 </a>
               ) : (
                 <span
                   key={item.label}
-                  className="cursor-not-allowed text-gray-600"
+                  className="cursor-not-allowed text-[#8b949e] opacity-50"
                   title={`Arrives in ${item.milestone}`}
                 >
                   {item.label}
@@ -39,7 +39,7 @@ export default function RootLayout({ children }) {
             )}
           </nav>
         </header>
-        <main className="p-6">{children}</main>
+        <main>{children}</main>
       </body>
     </html>
   );

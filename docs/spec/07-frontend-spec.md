@@ -30,7 +30,7 @@ Layout: header + upload zone + document grid/list.
 - Actions: **Open Q&A**, **Update** (upload a new version of this document — shows "N pages changed" diff result), **Retry** (visible when failed units exist), **Details** (expands: page-level statuses, extracted tables list with markdown preview, warnings list with kind + page + message, tokens/seconds stats).
 
 **Acceptance**
-- [ ] Upload → status appears instantly; progress updates without page reload.
+- [ ] Upload → status appears instantly; progress updates without page reload. (Design language v2: progress is conveyed by the chip's "x/y" — no per-row progress bars.)
 - [ ] Retry processes only failed pages (pages_done count does not reset).
 - [ ] Warnings are visible with human-readable messages.
 - [ ] Extracted tables viewable as markdown/grid.

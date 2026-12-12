@@ -36,7 +36,9 @@ export function useDocuments() {
     refresh();
   }, [refresh]);
 
-  // 3s polling only while work is in flight (spec 07).
+  // 3s polling only while work is in flight (spec 07). The interval re-arms
+  // from `documents` state: 3s AFTER each response lands — no overlapping
+  // requests; that's deliberate, don't "fix".
   useEffect(() => {
     const anyBusy = documents.some((doc) => ACTIVE_STATUSES.has(doc.status));
     if (!anyBusy) {

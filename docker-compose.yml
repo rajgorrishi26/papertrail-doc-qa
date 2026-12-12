@@ -102,10 +102,19 @@ services:
 
   # --- The web frontend (Next.js) ---
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        # NEXT_PUBLIC_* vars are BUILD-TIME inlined by Next.js — a compose
+        # runtime env never reaches the browser bundle, so the API URL must
+        # be baked in at build (frontend/Dockerfile ARG → ENV → npm run build).
+        NEXT_PUBLIC_API_URL: http://localhost:8000
     restart: unless-stopped
     environment:
       BACKEND_URL: http://backend:8000   # server-side calls go through the compose network
+      # Kept for completeness (server components) — the BROWSER bundle gets
+      # its value from the build arg above, not this runtime env.
+      NEXT_PUBLIC_API_URL: http://localhost:8000
     ports:
       - "3000:3000"
     depends_on:

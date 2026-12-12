@@ -1,24 +1,21 @@
-// Shared status chip — color map per spec 07 design rules:
-// green ready · amber partial · red failed · gray queued · blue processing.
-// Small and dumb: reads a document list-row, renders the right chip.
+// Shared status indicator — design language v2: a small colored DOT + muted
+// text (spec v2: status colors ONLY here, muted tones, ≤ 1 colored element
+// per row). Small and dumb: reads a document list-row, renders the right dot.
 
-const STATUS_STYLES = {
-  ready: "bg-green-900 text-green-300",
-  partial: "bg-amber-900 text-amber-300",
-  failed: "bg-red-900 text-red-300",
-  queued: "bg-gray-800 text-gray-300",
-  processing: "bg-blue-900 text-blue-300",
+const STATUS_LABELS = {
+  ready: "Ready",
+  partial: "Partial",
+  failed: "Failed",
+  queued: "Queued",
+  processing: "Processing",   // gains "x/y" while total pages are known
 };
 
 export default function StatusChip({ document: doc }) {
-  const style = STATUS_STYLES[doc.status] || STATUS_STYLES.queued;
   const label =
     doc.status === "processing" && doc.pages_total
       ? `Processing ${doc.pages_done ?? 0}/${doc.pages_total}`
-      : doc.status.charAt(0).toUpperCase() + doc.status.slice(1);
+      : STATUS_LABELS[doc.status] || doc.status;
   return (
-    <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${style}`}>
-      {label}
-    </span>
+    <span className={`st ${doc.status} num`}>{label}</span>
   );
 }

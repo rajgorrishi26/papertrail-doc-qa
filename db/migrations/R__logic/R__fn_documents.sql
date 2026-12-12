@@ -17,17 +17,18 @@
 -- shows live pipeline state: "Processing — page 12/50" (spec FR1).
 CREATE OR REPLACE FUNCTION fn_documents_list()
 RETURNS TABLE (
-    id            bigint,        -- API contract name for documents.document_id
-    filename      text,
-    source        text,
-    status        text,
-    pages_done    bigint,
-    pages_total   integer,
-    pages_failed  bigint,
-    warning_count bigint,
-    tokens_used   integer,
-    seconds_spent real,
-    created_at    timestamptz
+    id              bigint,        -- API contract name for documents.document_id
+    filename        text,
+    source          text,
+    status          text,
+    pages_done      bigint,
+    pages_total     integer,
+    pages_failed    bigint,
+    warning_count   bigint,
+    tokens_used     integer,
+    seconds_spent   real,
+    current_version integer,       -- library rows show "N pages · vN" (M4 meta column)
+    created_at      timestamptz
 )
 LANGUAGE sql
 AS $$
@@ -57,6 +58,7 @@ AS $$
             AND w.deleted_at IS NULL),
         d.tokens_used,
         d.seconds_spent,
+        d.current_version,
         d.created_at
     FROM documents d
     WHERE d.deleted_at IS NULL
