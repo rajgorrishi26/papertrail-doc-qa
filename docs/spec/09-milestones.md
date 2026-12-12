@@ -17,13 +17,16 @@ Each milestone has a definition of done. Do not start the next milestone until e
 - [ ] A 10-page EDGAR 10-K processes end-to-end to `ready`.
 - Maps to: 05 steps 1–4.
 
-## M1A — Authentication & ownership (added by decision, beyond assignment scope)
+## M1A — Authentication & ownership (applied near the END — user decision)
+
+Runs AFTER M6 and BEFORE M7, so the evaluation suite is written with tokens from day one:
 - [ ] Migrations: `users`, `refresh_tokens`, `password_resets`; `owner_id` added to `documents` and `query_logs`.
 - [ ] Register / login / refresh / logout / logout-all / me endpoints working; JWT guard active on all non-auth endpoints.
 - [ ] Refresh rotation with theft detection: reuse of a revoked token revokes the user's whole token family (tested).
 - [ ] Password reset flow (dev-mode token display) works end-to-end.
 - [ ] Owner scoping proven: user B cannot list, fetch, query, update, retry, or delete user A's documents (automated test).
 - [ ] Admin seeded via env; can list users, change roles, deactivate; global stats view behind `?all=true`.
+- [ ] Frontend: login/register screens, silent token refresh, logout — the pre-auth stopgaps in page.jsx removed.
 - Maps to: 01 FR5, 03 (users tables + ownership rule), 04 (auth endpoints), 07 (Screen 0).
 
 ## M2 — Fault tolerance + update flow
@@ -63,7 +66,7 @@ Each milestone has a definition of done. Do not start the next milestone until e
 - [ ] `/eval` runs the suite and renders pass/fail with details.
 - Maps to: 07 screens 3–4, NFR1.
 
-## M7 — Corpus + evaluation suite
+## M7 — Corpus + evaluation suite (auth is LIVE at this point — all suite calls use tokens)
 - [ ] 5–15 documents uploaded across EDGAR + PubTabNet + DocVQA; all reach ready/partial with reasons logged.
 - [ ] 12 eval questions seeded with ground-truth `expected_facts` read manually from the PDFs.
 - [ ] Suite green: A 3/3, B 3/3, C 3/3, D 3/3 (traps mandatory).
