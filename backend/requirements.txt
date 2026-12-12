@@ -37,11 +37,6 @@ httpx>=0.27
 # Heavy (pulls PyTorch). Installed now so the image builds once.
 docling>=2.15
 
-# Local embeddings for meaning search (M1 Feature 3).
-# WHY local: OpenRouter serves no embedding models (verified against its live
-# catalog); MiniLM is free, unlimited, and downloads once into the model cache.
-sentence-transformers>=3.0
-
 # Docling's layout model loader (AutoImageProcessor) is incompatible with
 # transformers 5.x (auto classes were reorganized in the v5 major release).
 # Left unpinned, docling pulled 5.27.1 at build time and the worker crashed
