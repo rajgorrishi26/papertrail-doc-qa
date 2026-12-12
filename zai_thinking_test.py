@@ -14,8 +14,7 @@ for line in open(r"D:\Rishii\Projects\Multi-Modal Document ETL and Citation-Veri
 
 body = {
     "model": "glm-5.3-flash",
-    "max_tokens": 1500,
-    "thinking": {"type": "disabled"},
+    "max_tokens": 8000,
     "messages": [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": (
