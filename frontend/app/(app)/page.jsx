@@ -70,7 +70,10 @@ export default function LibraryPage() {
         </p>
       )}
 
-      <div className="rounded border border-[#262b31]">
+      {/* overflow-x-auto: below the flexible columns' minmax() minimums the
+          rows scroll horizontally instead of letting cells overlap (visual-QA
+          invariant: nothing may ever overlap). */}
+      <div className="overflow-x-auto rounded border border-[#262b31]">
         {documents.map((doc) => (
           <DocumentCard
             key={doc.id}

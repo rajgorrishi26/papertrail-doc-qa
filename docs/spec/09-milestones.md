@@ -86,7 +86,7 @@ Runs AFTER M6 and BEFORE M7, so the evaluation suite is written with tokens from
 2. **REVIEWER** — reviews the changed files against spec + checklist (correctness, security, architecture, readability); verdict APPROVE / NEEDS_CHANGES with tagged findings; never edits code.
 3. **TESTER** — verifies the feature against its acceptance criteria with real evidence (endpoints, DB state, logs); PASS/FAIL per check; never fixes code.
 
-The LEAD coordinates: assigns the task → coder implements → reviewer approves → tester passes → LEAD commits `feat(scope): …` on `develop` → push. A feature commit exists only after all three gates.
+The LEAD coordinates: assigns the task → coder implements → reviewer approves → **USER VISUAL CHECK (mandatory for any UI-facing work — screenshot/live review by the user; nothing UI-facing closes without it)** → tester passes → LEAD commits `feat(scope): …` on `develop` → push. A feature commit exists only after all four gates.
 
 **Branches**
 - `main` — stable only: project skeleton + milestone merges. Every commit here is tested and working.

@@ -41,7 +41,10 @@ body {
 .st.failed::before { background: #c75a5a; }
 .st.queued::before { background: #6e7681; }
 
-/* Hairline buttons (mockup .btn) — quiet, no fills brighter than #1b1f24. */
+/* Hairline buttons (mockup .btn) — quiet, no fills brighter than #1b1f24.
+   VISUAL-QA HARD INVARIANT (spec 09): no overlapping elements anywhere; text
+   either fits or truncates with ellipsis; buttons NEVER wrap — nowrap is
+   part of the button primitive, not a per-callsite concern. */
 .btn {
   font-size: 12px;
   padding: 4px 10px;
@@ -50,6 +53,7 @@ body {
   background: #1b1f24;
   color: #d7dde3;
   cursor: pointer;
+  white-space: nowrap;
 }
 .btn:hover { border-color: #3d444d; }
 .btn:disabled { opacity: 0.5; cursor: default; }

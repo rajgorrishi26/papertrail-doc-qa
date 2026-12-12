@@ -1,7 +1,18 @@
 "use client";
-// One library row (spec 07 Screen 1 + design language v2): compact 38px grid
-// row — file icon, name + source, status dot, figures, inline flags, actions.
+// One library row (spec 07 Screen 1 + design language v2): compact grid row —
+// file icon, name + source, status dot, figures, inline flags, actions.
 // Details expand below the row as a second row (list, not card grid).
+//
+// HARD UI INVARIANT (visual QA, spec 09): nothing overlaps; text either fits
+// or truncates with ellipsis; buttons never wrap. Enforced by construction:
+//   * min-height (never fixed height) — content can grow without clipping;
+//   * the name cell has min-width:0 and the filename truncates; the source
+//     badge is shrink-0 NEXT to it (never over the status column);
+//   * buttons are white-space:nowrap (.btn) and the actions column is
+//     auto-width — it always fits its content;
+//   * flexible columns carry minmax() minimums sized to the widest honest
+//     content; below that the rows container scrolls horizontally (page.jsx)
+//     instead of letting cells overlap.
 
 import { useState } from "react";
 import StatusChip from "./StatusChip";
@@ -24,6 +35,20 @@ function WarnIcon() {
       <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
       <path d="M12 9v4" />
       <path d="M12 17h.01" />
+    </svg>
+  );
+}
+
+// Chevron for the (icon-only) Details toggle — keeps the actions column narrow.
+function ChevronIcon({ open }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="icon transition-transform"
+      style={{ transform: open ? "rotate(180deg)" : "none" }}
+      aria-hidden="true"
+    >
+      <path d="m6 9 6 6 6-6" />
     </svg>
   );
 }
@@ -55,18 +80,20 @@ export default function DocumentCard({ document: doc, onRetry, retrying, version
   return (
     <div>
       <div
-        className="grid items-center gap-2.5 border-b border-[#1d2126] px-3 text-[12.5px]"
-        style={{ gridTemplateColumns: "22px 2.2fr 150px 110px 170px 200px", height: "38px" }}
+        className="grid min-h-[44px] items-center gap-2.5 px-3 py-1 text-[12.5px]"
+        style={{ gridTemplateColumns: "24px minmax(160px, 1.6fr) 120px 130px minmax(96px, 1fr) auto" }}
       >
         <span className="muted">
           <FileIcon />
         </span>
 
+        {/* Name cell: min-w-0 + truncate — the filename yields, the source
+            badge never does (that was the collision in the broken layout). */}
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate" title={doc.filename}>
             {doc.filename}
           </span>
-          <span className="text-[11px] text-[#8b949e]">
+          <span className="shrink-0 text-[11px] text-[#8b949e]">
             {SOURCE_LABELS[doc.source] || doc.source}
           </span>
         </span>
@@ -82,16 +109,16 @@ export default function DocumentCard({ document: doc, onRetry, retrying, version
             : "—"}
         </span>
 
-        <span className="text-[#8b949e]">
+        <span className="num text-[#8b949e]">
           {hasWarnings && (
-            <span className="num">
+            <span>
               <span className="text-[#c7a44a]">
                 <WarnIcon /> {doc.warning_count}
               </span>{" "}
               ·{" "}
             </span>
           )}
-          {hasFailedPages && <span className="text-[#c75a5a] num">{doc.pages_failed} failed</span>}
+          {hasFailedPages && <span className="text-[#c75a5a]">{doc.pages_failed} failed</span>}
           {!hasWarnings && !hasFailedPages && "—"}
         </span>
 
@@ -119,8 +146,13 @@ export default function DocumentCard({ document: doc, onRetry, retrying, version
               Retry failed
             </button>
           )}
-          <button type="button" className="btn" onClick={() => setDetailsOpen((open) => !open)}>
-            {detailsOpen ? "Hide" : "Details"}
+          <button
+            type="button"
+            className="btn px-2"
+            onClick={() => setDetailsOpen((open) => !open)}
+            title="Details"
+          >
+            <ChevronIcon open={detailsOpen} />
           </button>
         </span>
       </div>
