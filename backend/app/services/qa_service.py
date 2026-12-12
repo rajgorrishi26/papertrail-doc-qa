@@ -339,7 +339,7 @@ async def _gather_table_evidence(
         if error:
             logger.warning("Generated SQL invalid after repair (%s) — text-path fallback", error)
             return None
-        rows = await aexecute_raw_select(sql, {})
+        rows = await aexecute_raw_select(sql)
         # Log the ACTUAL SQL + row count: incidents and the eval suite need
         # it (this exact debugging session was guesswork because generated
         # SQL was never logged). Truncated — SQL is up to a few hundred chars.
