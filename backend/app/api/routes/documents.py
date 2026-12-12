@@ -5,6 +5,17 @@ No business logic and no DB access live here; even error bodies follow the
 contract (spec 04: {"error": {"code", "message"}}), which is why these
 handlers return JSONResponse directly instead of raising HTTPException
 (HTTPException would wrap everything in {"detail": ...}).
+
+NOTE (learned the hard way): every decorator below pins response_model=None.
+The handlers return raw dicts / JSONResponse, and dict-union-Response return
+annotations are NOT valid Pydantic response fields — without response_model
+=None FastAPI tries to build a response model from the annotation and dies
+AT IMPORT TIME. response_model=None also keeps datetime → ISO 8601 encoding
+via jsonable_encoder, which a hand-built JSONResponse cannot do.
+
+Verification lesson: `py_compile` only catches SYNTAX errors — decorator and
+annotation failures surface at import. Backend self-check that catches them:
+    python -c "from app.main import app"   (run inside the backend container)
 """
 
 from fastapi import APIRouter, File, Form, UploadFile
@@ -16,7 +27,7 @@ from app.services.documents_service import DuplicateDocumentError, InvalidUpload
 router = APIRouter()
 
 
-@router.post("/api/documents")
+@router.post("/api/documents", response_model=None)
 async def upload_document(
     file: UploadFile = File(...),
     source: str = Form("other"),
@@ -51,7 +62,7 @@ async def upload_document(
     return JSONResponse(status_code=202, content=result)
 
 
-@router.get("/api/documents")
+@router.get("/api/documents", response_model=None)
 async def list_documents() -> list[dict]:
     """All active documents, newest first (list-card shape from the DB function).
 
@@ -62,7 +73,7 @@ async def list_documents() -> list[dict]:
     return await documents_service.list_documents()
 
 
-@router.get("/api/documents/{document_id}")
+@router.get("/api/documents/{document_id}", response_model=None)
 async def get_document(document_id: int) -> dict | JSONResponse:
     """Detail for one document (pages, tables, warnings, stats) or 404.
 
