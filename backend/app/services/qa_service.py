@@ -204,11 +204,12 @@ async def _generate_sql(question: str, usage_out: dict[str, int], repair_error: 
     payload = {
         "model": model,
         "stream": False,
-        # max_tokens must cover the REASONING budget too: CHAT_MODEL is a
-        # reasoning model and reports reasoning.mandatory — 300 tokens got
-        # consumed entirely by thinking, returning empty content (live crash).
-        # 1500 leaves room for both thinking and the answer.
-        "max_tokens": 1500,
+        # max_tokens must cover the REASONING budget: glm-5.3-flash ALWAYS
+        # thinks (Z.ai: thinking cannot be disabled) and its thinking depth is
+        # NONDETERMINISTIC — the live failure burned the whole 1500-token
+        # budget on thinking and returned empty content. 3000 gives thinking
+        # plus the answer room on every observed call.
+        "max_tokens": 3000,
         "messages": [
             {"role": "system", "content": SQL_SYSTEM_PROMPT},
             *SQL_FEW_SHOTS,
@@ -224,31 +225,39 @@ async def _generate_sql(question: str, usage_out: dict[str, int], repair_error: 
         "Authorization": f"Bearer {api_key}",
         "X-Title": "PaperTrail",
     }
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        response = await client.post(endpoint, headers=headers, json=payload)
-    if response.status_code >= 400:
-        raise RuntimeError(f"OpenRouter SQL generation HTTP {response.status_code}: {response.text[:300]}")
-    body = response.json()
-    usage = body.get("usage") or {}
-    # ACCUMULATE (NIT 5): a repair attempt is a second real LLM call — its
-    # tokens must ADD to the first generation's, never overwrite them (NFR1).
-    usage_out["prompt_tokens"] = usage_out.get("prompt_tokens", 0) + int(
-        usage.get("prompt_tokens", len(json.dumps(payload)) // 4)
-    )
-    usage_out["completion_tokens"] = usage_out.get("completion_tokens", 0) + int(
-        usage.get("completion_tokens", 0)
-    )
-    content = body["choices"][0]["message"]["content"]
-    # Defensive guard (readable-first): an empty content must NEVER reach
-    # _validate_sql's .strip() — that exact crash killed the live table
-    # questions (reasoning model returning None content). Route it to the
-    # repair/fallback path as a typed error instead.
-    if not content or not content.strip():
-        raise GenerationError(
-            "SQL generation returned empty content "
-            "(reasoning model likely spent its token budget thinking)."
+
+    # Empty-content regeneration: glm-5.3-flash occasionally returns
+    # content=None when a long thinking pass exhausts max_tokens — a retry
+    # regenerates and (observed live) produces the SQL. Two attempts max,
+    # then the typed error → the caller's text-path fallback handles it.
+    content: str | None = None
+    for _attempt in range(2):
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            response = await client.post(endpoint, headers=headers, json=payload)
+        if response.status_code >= 400:
+            raise RuntimeError(f"OpenRouter SQL generation HTTP {response.status_code}: {response.text[:300]}")
+        body = response.json()
+        usage = body.get("usage") or {}
+        # ACCUMULATE (NIT 5): every attempt is a real LLM call — its tokens
+        # must ADD to the ledger, never overwrite (NFR1).
+        usage_out["prompt_tokens"] = usage_out.get("prompt_tokens", 0) + int(
+            usage.get("prompt_tokens", len(json.dumps(payload)) // 4)
         )
-    return _strip_code_fences(content)
+        usage_out["completion_tokens"] = usage_out.get("completion_tokens", 0) + int(
+            usage.get("completion_tokens", 0)
+        )
+        raw = body["choices"][0]["message"].get("content")
+        if raw and raw.strip():
+            content = _strip_code_fences(raw)
+            break
+        # empty content → regenerate (the nondeterministic thinking-burn case)
+
+    if content is None:
+        raise GenerationError(
+            "SQL generation returned empty content twice "
+            "(reasoning model spent its token budget thinking both times)."
+        )
+    return content
 
 
 def _cells_to_markdown(cells: list[dict[str, Any]]) -> str:
