@@ -5,10 +5,13 @@
 // render from props (same discipline as the backend's routes → services → gateway).
 
 import { useCallback, useEffect, useState } from "react";
-import DocumentCard from "../components/library/DocumentCard";
-import UploadZone from "../components/library/UploadZone";
-import { useDocuments } from "../hooks/useDocuments";
-import { fetchHealth, retryDocument } from "../lib/api";
+// NOTE: app/(app)/ is a route group — it adds a path-depth level, so project
+// folders are TWO levels up from this file (../../), even though the URL
+// stays "/" (route groups don't affect the address).
+import DocumentCard from "../../components/library/DocumentCard";
+import UploadZone from "../../components/library/UploadZone";
+import { useDocuments } from "../../hooks/useDocuments";
+import { fetchHealth, retryDocument } from "../../lib/api";
 
 export default function LibraryPage() {
   const { documents, error, loaded, refresh } = useDocuments();
