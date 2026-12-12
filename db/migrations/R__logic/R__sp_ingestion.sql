@@ -9,6 +9,14 @@
 -- WHY procedures for the whole write path: each one is a single transaction,
 -- so page storage is atomic — a crash mid-store leaves either the old page
 -- content or the new one, never a half-written mix (checkpoint rule, spec 05).
+--
+-- PARAM TYPE RULE (learned from a live UndefinedFunction crash): any
+-- procedure/function parameter that RECEIVES a Python float MUST be
+-- double precision — psycopg3 dumps Python floats as float8, and Postgres
+-- 16+ no longer casts float8→float4 implicitly, so a `real` param makes
+-- the whole CALL fail to resolve ("function ... does not exist"). Python
+-- ints (int2/int4/int8 by magnitude) and bools cast implicitly; str→text
+-- and JSON payloads→jsonb are safe. Audit every new float param against this.
 -- ============================================================================
 
 -- ----------------------------------------------------------------------------
@@ -133,7 +141,7 @@ CREATE OR REPLACE PROCEDURE sp_ingestion_store_page(
     p_page_number    integer,
     p_page_hash      text,
     p_is_scanned     boolean,
-    p_ocr_confidence real,     -- Docling ocr_score; NULL when page wasn't OCR'd
+    p_ocr_confidence double precision,  -- Docling ocr_score; NULL when not OCR'd (float8 per header rule)
     p_tokens_used    integer,  -- OpenRouter tokens for this page's embedding call
     p_chunks         text,     -- JSON string (gateway params are text on the wire)
     p_tables         text,
@@ -301,7 +309,7 @@ CREATE OR REPLACE PROCEDURE sp_ingestion_complete_unit(
     p_document_id     bigint,
     p_version_no      integer,
     p_page_number     integer,
-    p_elapsed_seconds real
+    p_elapsed_seconds double precision   -- float8 per header rule (Python float)
 )
 LANGUAGE plpgsql
 AS $$
@@ -335,7 +343,7 @@ CREATE OR REPLACE PROCEDURE sp_ingestion_fail_unit(
     p_page_number     integer,
     p_error           text,
     p_retryable       boolean,
-    p_elapsed_seconds real,                  -- NFR1: failed attempts cost time too
+    p_elapsed_seconds double precision,   -- float8 per header rule (Python float)
     INOUT p_unit_status text DEFAULT NULL,   -- 'pending' = will be retried
     INOUT p_attempts    integer DEFAULT NULL
 )
