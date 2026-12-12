@@ -145,6 +145,15 @@ _FORBIDDEN_SQL = re.compile(
 # fallback.
 
 
+class GenerationError(Exception):
+    """The LLM returned unusable content (empty/None).
+
+    Live-verified root cause: CHAT_MODEL is a REASONING model — it can spend
+    its whole token budget on the `reasoning` field and return empty
+    `content`. Never let that None reach string handling; route it to the
+    repair/fallback path instead."""
+
+
 def _validate_sql(sql: str) -> str | None:
     """Validate LLM-generated SQL; None = valid, otherwise the reason.
 
@@ -186,7 +195,15 @@ async def _generate_sql(question: str, usage_out: dict[str, int], repair_error: 
     payload = {
         "model": settings.CHAT_MODEL,
         "stream": False,
-        "max_tokens": 300,
+        # max_tokens must cover the REASONING budget too: CHAT_MODEL is a
+        # reasoning model and reports reasoning.mandatory — 300 tokens got
+        # consumed entirely by thinking, returning empty content (live crash).
+        # 1500 leaves room for both thinking and the answer.
+        "max_tokens": 1500,
+        # OpenRouter's unified reasoning control: the SQL task is mechanical,
+        # so minimal thinking keeps cost/latency down AND protects the token
+        # budget for the actual answer (catalog: supported_parameters).
+        "reasoning": {"effort": "low"},
         "messages": [
             {"role": "system", "content": SQL_SYSTEM_PROMPT},
             *SQL_FEW_SHOTS,
@@ -213,6 +230,15 @@ async def _generate_sql(question: str, usage_out: dict[str, int], repair_error: 
         usage.get("completion_tokens", 0)
     )
     content = body["choices"][0]["message"]["content"]
+    # Defensive guard (readable-first): an empty content must NEVER reach
+    # _validate_sql's .strip() — that exact crash killed the live table
+    # questions (reasoning model returning None content). Route it to the
+    # repair/fallback path as a typed error instead.
+    if not content or not content.strip():
+        raise GenerationError(
+            "SQL generation returned empty content "
+            "(reasoning model likely spent its token budget thinking)."
+        )
     return _strip_code_fences(content)
 
 
@@ -290,14 +316,23 @@ async def _gather_table_evidence(
 
     Returns None when the SQL path is unusable — the caller falls back to
     the text path (spec 06 edge case: invalid after repair → text fallback,
-    failure logged).
+    failure logged). The repair slot is shared: an EMPTY response
+    (GenerationError, reasoning-model budget burn) uses it just like a
+    validation failure — one repair, then fallback.
     """
+    used_repair = False
     try:
-        sql = await _generate_sql(question, usage_out)
+        try:
+            sql = await _generate_sql(question, usage_out)
+        except GenerationError as empty_error:
+            used_repair = True
+            logger.info("SQL generation returned no content (%s) — repair attempt", empty_error)
+            sql = await _generate_sql(question, usage_out, repair_error=str(empty_error))
         error = _validate_sql(sql)
-        if error:
+        if error and not used_repair:
             # ONE repair attempt (spec 06: "invalid after 2 repair attempts
-            # → fall back"; this is repair 1 of the 2 total generations).
+            # → fall back"; this is repair 1 of the 2 total generations —
+            # already spent if the empty-content path consumed it).
             logger.info("Generated SQL rejected (%s) — one repair attempt", error)
             sql = await _generate_sql(question, usage_out, repair_error=error)
             error = _validate_sql(sql)
