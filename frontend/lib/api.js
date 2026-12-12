@@ -16,7 +16,7 @@
 // by Next.js AT BUILD — the docker-compose build arg feeds it (see
 // frontend/Dockerfile). A runtime env var can never change this from the
 // client; non-localhost deploys set the build arg.
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 export class ApiError extends Error {
   constructor(code, message, details, status) {
@@ -31,7 +31,7 @@ export class ApiError extends Error {
 async function request(path, options) {
   let response;
   try {
-    response = await fetch(`${BASE_URL}${path}`, options);
+    response = await fetch(`${API_BASE_URL}${path}`, options);
   } catch {
     // fetch only rejects on network-level failures (backend down, CORS block)
     throw new ApiError("network_error", "Cannot reach the PaperTrail API.", null, 0);

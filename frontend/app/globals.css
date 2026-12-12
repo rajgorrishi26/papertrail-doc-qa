@@ -3,75 +3,112 @@
 @tailwind utilities;
 
 /* ============================================================
-   PaperTrail base — design language v2 (spec 07, anti-AI-look):
-   dense developer-tool aesthetic (Linear/GitHub reference).
-   Surfaces: page #0f1113, panels #16191d, hairlines #262b31,
-   radius ≤ 4px, ONE accent #d4a72c. Base font 13px, system stack.
+   PaperTrail base — design language v3 "alive, professional"
+   (spec 07): base 15px, #e8eef5 on #12161c, panels #1a2029,
+   borders #2a3340, radius 10px, ONE solid amber accent #f5b84c
+   for primary actions, tinted badge pills, 150ms transitions.
+   v2's bans stay: no gradients/glassmorphism/emoji.
    Shared primitives live here so components stay small.
    ============================================================ */
 
 html {
-  font-size: 13px;
+  font-size: 15px;
 }
 
 body {
-  background: #0f1113;
-  color: #d7dde3;
+  background: #12161c;
+  color: #e8eef5;
   font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 }
 
-/* Status = small colored DOT + muted text (one per row, spec v2).
-   v2 tension RESOLVED (recorded by review): warning/failed flags MAY add a
-   2nd/3rd colored element per row; the muted tones below are the accepted
-   ceiling — don't "fix" toward more color OR toward gray-only blindly. */
-.st {
-  font-size: 11.5px;
-}
-.st::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  margin-right: 6px;
-}
-.st.ready::before { background: #4a9e5c; }
-.st.processing::before { background: #4a8fd4; }
-.st.partial::before { background: #c7a44a; }
-.st.failed::before { background: #c75a5a; }
-.st.queued::before { background: #6e7681; }
-/* rate_limited = a PAUSE, never an error (budget breaker M3-F2.6): muted
-   amber-gray — distinct from partial's amber and from failed's red. */
-.st.rate_limited::before { background: #a08c50; }
-
-/* Hairline buttons (mockup .btn) — quiet, no fills brighter than #1b1f24.
-   VISUAL-QA HARD INVARIANT (spec 09): no overlapping elements anywhere; text
-   either fits or truncates with ellipsis; buttons NEVER wrap — nowrap is
-   part of the button primitive, not a per-callsite concern. */
+/* Buttons (mockup .btn): every button has a hover shift + 150ms transition;
+   nowrap is part of the primitive — VISUAL-QA INVARIANT: text either fits or
+   truncates with ellipsis, buttons never wrap, nothing ever overlaps. */
 .btn {
-  font-size: 12px;
-  padding: 4px 10px;
-  border-radius: 4px;
-  border: 1px solid #2f353d;
-  background: #1b1f24;
-  color: #d7dde3;
+  font-size: 14px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid #3a4450;
+  background: #222a33;
+  color: #e8eef5;
   cursor: pointer;
   white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
 }
-.btn:hover { border-color: #3d444d; }
-.btn:disabled { opacity: 0.5; cursor: default; }
-.btn.acc { border-color: #5a4a1a; background: #2a2413; color: #d4a72c; }
+.btn:hover { background: #2a3441; border-color: #4a5563; }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn.sm { font-size: 13px; padding: 6px 14px; }
+.btn.primary { background: #f5b84c; border-color: #f5b84c; color: #1a1408; font-weight: 600; }
+.btn.primary:hover { background: #ffc95e; }
+.btn.primary:disabled { background: #3a3a30; color: #8a8570; border-color: #4a4a3a; cursor: not-allowed; }
 
-/* Figures everywhere use tabular numerals (spec v2 density rules). */
+/* Tinted badge pills — visible at a glance, never tiny dots (v3). */
+.badge {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 16px;
+  display: inline-block;
+  white-space: nowrap;
+}
+.b-ready { background: #16321f; color: #4ade80; border: 1px solid #14532d; }
+.b-processing { background: #152942; color: #60a5fa; border: 1px solid #1e40af; }
+.b-partial { background: #3a2c0a; color: #fbbf24; border: 1px solid #92650a; }
+.b-failed { background: #3a1414; color: #f87171; border: 1px solid #7f1d1d; }
+.b-queued { background: #22272e; color: #9aa7b5; border: 1px solid #3a4450; }
+/* rate_limited = a PAUSE, never an error (budget breaker M3-F2.6). */
+.b-rate_limited { background: #2a2413; color: #d4a72c; border: 1px solid #5a4a1a; }
+
+/* Citation chips (Screen 2) — clickable, amber tint per the mockup. */
+.cite {
+  display: inline-block;
+  background: #f5b84c1c;
+  color: #f5b84c;
+  border: 1px solid #f5b84c55;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 10px;
+  border-radius: 12px;
+  margin: 2px 2px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.15s;
+}
+.cite:hover { background: #f5b84c33; }
+
+/* Highlight flash (PDF viewer overlay): visible on cite, fades out. */
+@keyframes cite-flash {
+  0% { outline-color: #f5b84c; background: #f5b84c2e; }
+  70% { outline-color: #f5b84c; background: #f5b84c2e; }
+  100% { outline-color: transparent; background: transparent; }
+}
+.hl-flash {
+  outline: 2px solid transparent;
+  outline-offset: 1px;
+  animation: cite-flash 3s forwards;
+}
+
 .num { font-variant-numeric: tabular-nums; }
-.muted { color: #8b949e; }
+.muted { color: #9aa7b5; }
 
-/* Inline stroke icons (lucide-style, no emoji — spec v2 rule 1). */
+/* Inline stroke icons (lucide-style, no emoji — v3 rule stands). */
 .icon {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   stroke: currentColor;
   fill: none;
-  stroke-width: 1.5;
-  vertical-align: -2px;
+  stroke-width: 1.8;
+  vertical-align: -3px;
 }
+
+/* Inputs get a focus ring in the accent color (v3 affordance rule). */
+.input {
+  padding: 11px 14px;
+  background: #12161c;
+  border: 1px solid #3a4450;
+  border-radius: 8px;
+  color: #e8eef5;
+  font-size: 15px;
+  transition: border-color 0.15s;
+}
+.input:focus { outline: none; border-color: #f5b84c; }

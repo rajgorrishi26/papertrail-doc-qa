@@ -1,13 +1,13 @@
 "use client";
-// Upload zone (spec 07 Screen 1, v2 look): dashed hairline box, muted copy,
-// ONE accent on the browse link. Client-side PDF check mirrors the server's
-// magic-byte validation so users get instant feedback; the SERVER remains
-// the authority (a renamed .exe is still rejected by the 400 envelope).
+// Upload zone (spec 07 Screen 1, v3 look): dashed box, amber hover, muted
+// copy. Client-side PDF pre-check mirrors the server's magic-byte validation
+// so users get instant feedback; the SERVER remains the authority.
 
 import { useCallback, useRef, useState } from "react";
 import { ApiError, uploadDocument } from "../../lib/api";
 
 export default function UploadZone({ onUploaded }) {
+  const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null); // {kind: "error"|"success", text}
   const inputRef = useRef(null);
@@ -36,8 +36,6 @@ export default function UploadZone({ onUploaded }) {
               : err.message,
           });
         } else {
-          // invalid_file (400), network_error, anything else — show the
-          // human message the envelope already carries.
           setMessage({ kind: "error", text: err.message });
         }
       } finally {
@@ -50,19 +48,24 @@ export default function UploadZone({ onUploaded }) {
   return (
     <div>
       <div
-        className="mb-3 rounded border border-dashed border-[#2f353d] p-2.5 text-center text-xs text-[#8b949e]"
+        className={`mb-4 rounded-[10px] border-2 border-dashed p-5 text-center text-sm text-[#9aa7b5] bg-[#161b22] transition-colors ${
+          dragOver ? "border-[#f5b84c]" : "border-[#3a4450] hover:border-[#f5b84c]"
+        }`}
         onDragOver={(event) => {
           event.preventDefault();   // without this the browser navigates to the file
+          setDragOver(true);
         }}
+        onDragLeave={() => setDragOver(false)}
         onDrop={(event) => {
           event.preventDefault();
+          setDragOver(false);
           upload(event.dataTransfer.files && event.dataTransfer.files[0]);
         }}
       >
         Drag PDFs here or{" "}
         <button
           type="button"
-          className="font-medium text-[#d4a72c] hover:underline"
+          className="font-semibold text-[#f5b84c] hover:underline"
           onClick={() => inputRef.current && inputRef.current.click()}
           disabled={busy}
         >
@@ -80,11 +83,11 @@ export default function UploadZone({ onUploaded }) {
           }}
         />
       </div>
-      {busy && <p className="text-xs text-[#8b949e]">Uploading…</p>}
+      {busy && <p className="text-sm text-[#9aa7b5]">Uploading…</p>}
       {message && (
         <p
-          className={`text-xs ${
-            message.kind === "error" ? "text-[#c75a5a]" : "text-[#4a9e5c]"
+          className={`text-sm ${
+            message.kind === "error" ? "text-[#f87171]" : "text-[#4ade80]"
           }`}
         >
           {message.text}

@@ -1,13 +1,10 @@
 "use client";
-// Screen 1 — Document Library (spec 07, design language v2): upload line +
-// compact row list. Client component: uploads and live 3s polling need the
+// Screen 1 — Document Library (spec 07, design language v3): upload zone +
+// row-card list. Client component: uploads and live 3s polling need the
 // browser. Data flows ONE way — hooks own fetching (useDocuments), components
 // render from props (same discipline as the backend's routes → services → gateway).
 
 import { useCallback, useEffect, useState } from "react";
-// NOTE: app/(app)/ is a route group — it adds a path-depth level, so project
-// folders are TWO levels up from this file (../../), even though the URL
-// stays "/" (route groups don't affect the address).
 import DocumentCard from "../../components/library/DocumentCard";
 import UploadZone from "../../components/library/UploadZone";
 import { useDocuments } from "../../hooks/useDocuments";
@@ -21,7 +18,7 @@ export default function LibraryPage() {
   const [health, setHealth] = useState(null);
   const [retryingId, setRetryingId] = useState(null);
 
-  // Small health line (kept from M0 — proves API reach, muted per v2).
+  // Small health line — proves API reach, muted per the design rules.
   useEffect(() => {
     fetchHealth()
       .then(setHealth)
@@ -49,10 +46,10 @@ export default function LibraryPage() {
   ).length;
 
   return (
-    <div className="mx-auto max-w-4xl py-4">
-      <div className="mb-2.5 flex items-center justify-between">
-        <h1 className="text-[13px] font-semibold">Documents</h1>
-        <span className="num text-[12px] text-[#8b949e]">
+    <div className="mx-auto max-w-5xl px-5 py-5">
+      <div className="mb-3.5 flex items-center justify-between">
+        <h1 className="text-base font-semibold">Documents</h1>
+        <span className="num text-[13px] text-[#9aa7b5]">
           {loaded
             ? `${documents.length}${needsAttention ? ` · ${needsAttention} need attention` : ""}`
             : ""}
@@ -62,18 +59,18 @@ export default function LibraryPage() {
 
       <UploadZone onUploaded={bump} />
 
-      {error && <p className="mb-2 text-xs text-[#c75a5a]">{error}</p>}
+      {error && <p className="mb-3 text-sm text-[#f87171]">{error}</p>}
 
       {loaded && documents.length === 0 && !error && (
-        <p className="rounded border border-[#262b31] bg-[#16191d] p-3 text-xs text-[#8b949e]">
+        <p className="rounded-[10px] border border-[#2a3340] bg-[#1a2029] p-4 text-sm text-[#9aa7b5]">
           No documents yet — upload a PDF to get started.
         </p>
       )}
 
-      {/* overflow-x-auto: below the flexible columns' minmax() minimums the
-          rows scroll horizontally instead of letting cells overlap (visual-QA
-          invariant: nothing may ever overlap). */}
-      <div className="overflow-x-auto rounded border border-[#262b31]">
+      {/* gap-separated row cards (v3: rounded cards, hover lift); the whole
+          list scrolls horizontally below the grid minimums — overlap is
+          impossible by construction (visual-QA invariant). */}
+      <div className="flex flex-col gap-2.5 overflow-x-auto">
         {documents.map((doc) => (
           <DocumentCard
             key={doc.id}

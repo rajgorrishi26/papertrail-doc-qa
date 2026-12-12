@@ -1,6 +1,15 @@
-// Shared status indicator — design language v2: a small colored DOT + muted
-// text (spec v2: status colors ONLY here, muted tones, ≤ 1 colored element
-// per row). Small and dumb: reads a document list-row, renders the right dot.
+// Shared status indicator — design language v3: TINTED BADGE PILLS, visible
+// at a glance (never tiny dots). Small and dumb: reads a document list-row,
+// renders the right pill.
+
+const STATUS_CLASSES = {
+  ready: "b-ready",
+  processing: "b-processing",
+  partial: "b-partial",
+  failed: "b-failed",
+  queued: "b-queued",
+  rate_limited: "b-rate_limited",   // budget breaker pause — amber, never red
+};
 
 const STATUS_LABELS = {
   ready: "Ready",
@@ -8,9 +17,7 @@ const STATUS_LABELS = {
   failed: "Failed",
   queued: "Queued",
   processing: "Processing",   // gains "x/y" while total pages are known
-  // A PAUSE, not an error (never red) — the budget circuit breaker pauses
-  // the document; it resumes only when the USER presses Retry (no auto-resume).
-  rate_limited: "Rate limited — paused (manual resume)",
+  rate_limited: "Rate limited (auto-resumes)",
 };
 
 export default function StatusChip({ document: doc }) {
@@ -18,7 +25,6 @@ export default function StatusChip({ document: doc }) {
     doc.status === "processing" && doc.pages_total
       ? `Processing ${doc.pages_done ?? 0}/${doc.pages_total}`
       : STATUS_LABELS[doc.status] || doc.status;
-  return (
-    <span className={`st ${doc.status} num`}>{label}</span>
-  );
+  const badgeClass = STATUS_CLASSES[doc.status] || "b-queued";
+  return <span className={`badge ${badgeClass} num`}>{label}</span>;
 }

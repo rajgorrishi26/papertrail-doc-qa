@@ -58,6 +58,7 @@ Runs AFTER M6 and BEFORE M7, so the evaluation suite is written with tokens from
 - [ ] Evidence panel + route badge states.
 - [ ] Citation chips clickable → page jump + bbox highlight overlay.
 - [ ] Refusal styling; history loads.
+- [ ] REMAINING (explicit, deferred by review NIT 5): prior questions from history (GET /queries) — the chat starts empty per session until this lands.
 - Maps to: 07 screen 2, FR4 (Q&A half).
 
 ## M6 — Stats + evaluation screens
