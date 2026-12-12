@@ -94,6 +94,18 @@ Rules:
 - Routes are thin → components render from hooks → only `lib/api.ts` touches `fetch`. Same discipline as the backend (routes → services → gateway).
 - `types/api.d.ts` changes only after spec 04 changes — spec-first applies to the frontend too.
 
+## Design language (v2 — anti-"AI-generated" rules, user directive)
+
+The UI must read as a hand-crafted developer tool (reference density: Linear / GitHub), NOT an AI-startup mockup. Mandatory:
+
+- **No gradients, no glassmorphism, no glow shadows, no emoji icons.** Icons: inline stroke SVGs (lucide-style), 16px, stroke ~1.5.
+- **One brand accent** (paper-amber ~#d4a72c) used sparingly; neutral grays for all surfaces; status colors ONLY for status chips (muted tones, ≤ 1 colored element per row).
+- **Density:** compact rows (36–40px), 13px base font, `tabular-nums` for all figures; tables/lists preferred over card grids for tabular data.
+- **Surfaces:** near-black neutrals (#0f1113 page, #16191d panels), hairline 1px borders (#262b31), radius ≤ 6px.
+- **Typography:** system font stack; weights 400/500/600 only; no display headlines inside the app.
+- **Copy:** plain product language. No marketing lines, no "Powered by AI", no sparkle emojis. Empty state = one sentence + one action.
+- The M0-era placeholder look (emoji logo, GitHub-blue chips) is retired with M4.
+
 ## Design rules
 
 - Tailwind; dark-friendly default theme; status colors: green ready, amber partial, red failed, gray queued, blue processing.
