@@ -15,6 +15,13 @@
 -- One row per active document, newest first. The progress numbers come from
 -- the per-page checkpoint tickets (ingestion_units), so the list always
 -- shows live pipeline state: "Processing — page 12/50" (spec FR1).
+--
+-- DROP-first (standard repeatable-migration pattern): the M4 addendum changed
+-- the return shape (added current_version), and Postgres cannot CREATE OR
+-- REPLACE a function whose RETURNS TABLE row type changed. The drop-recreate
+-- is atomic per-file, and callers resolve by name at runtime — nothing breaks.
+DROP FUNCTION IF EXISTS fn_documents_list();
+
 CREATE OR REPLACE FUNCTION fn_documents_list()
 RETURNS TABLE (
     id              bigint,        -- API contract name for documents.document_id
