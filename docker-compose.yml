@@ -14,9 +14,14 @@
 name: papertrail
 
 services:
+  # Crash auto-recovery (added after the 2026-12-12 disk-pressure outage):
+  # every long-running service restarts automatically unless YOU stopped it.
+  # The one-shot flyway service is deliberately excluded (it exits by design).
+
   # --- The database: Postgres 17 with the pgvector extension preinstalled ---
   postgres:
     image: pgvector/pgvector:pg17
+    restart: unless-stopped
     env_file: .env
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -51,6 +56,7 @@ services:
   # --- The job queue broker (Celery talks to it; M1 uses it for page jobs) ---
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -62,6 +68,7 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+    restart: unless-stopped
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     env_file: .env
     ports:
@@ -81,6 +88,7 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+    restart: unless-stopped
     command: celery -A worker.celery_app worker --loglevel=info
     env_file: .env
     volumes:
@@ -95,6 +103,7 @@ services:
   # --- The web frontend (Next.js) ---
   frontend:
     build: ./frontend
+    restart: unless-stopped
     environment:
       BACKEND_URL: http://backend:8000   # server-side calls go through the compose network
     ports:
