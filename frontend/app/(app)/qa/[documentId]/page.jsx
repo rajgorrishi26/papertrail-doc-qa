@@ -10,10 +10,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import ChatPane from "../../../components/qa/ChatPane";
-import PdfViewer from "../../../components/qa/PdfViewer";
-import { fetchDocumentDetail } from "../../../lib/api";
-import { useQueryStream } from "../../../hooks/useQueryStream";
+import ChatPane from "../../../../components/qa/ChatPane";
+import PdfViewer from "../../../../components/qa/PdfViewer";
+import { fetchDocumentDetail } from "../../../../lib/api";
+import { useQueryStream } from "../../../../hooks/useQueryStream";
 
 export default function QaWorkspacePage() {
   const params = useParams();
