@@ -52,8 +52,9 @@ AS $$
         d.filename AS doc_filename,
         row_number() OVER (
             ORDER BY (c.embedding::halfvec(2048))
-                 <=> ((p_query_embedding::text)::vector(2048))::halfvec(2048)
-        ) AS rank
+                 <=> ((p_query_embedding::text)::vector(2048))::halfvec(2048),
+                     c.chunk_id        -- deterministic tiebreak (R6): equal
+        ) AS rank                      -- distances must not flip between queries
     FROM chunks c
     JOIN documents d ON d.document_id = c.document_id
     WHERE c.deleted_at IS NULL
@@ -61,7 +62,8 @@ AS $$
       AND c.version_no = d.current_version
       AND c.embedding IS NOT NULL          -- unembedded chunks are invisible (spec 06)
     ORDER BY (c.embedding::halfvec(2048))
-         <=> ((p_query_embedding::text)::vector(2048))::halfvec(2048)
+         <=> ((p_query_embedding::text)::vector(2048))::halfvec(2048),
+             c.chunk_id
     LIMIT p_limit;
 $$;
 
@@ -94,14 +96,16 @@ AS $$
         d.document_id,
         d.filename AS doc_filename,
         row_number() OVER (
-            ORDER BY ts_rank(c.tsv, websearch_to_tsquery('english', p_query)) DESC
-        ) AS rank
+            ORDER BY ts_rank(c.tsv, websearch_to_tsquery('english', p_query)) DESC,
+                     c.chunk_id        -- deterministic tiebreak (R6), same
+        ) AS rank                      -- rationale as the vector function
     FROM chunks c
     JOIN documents d ON d.document_id = c.document_id
     WHERE c.deleted_at IS NULL
       AND d.deleted_at IS NULL
       AND c.version_no = d.current_version
       AND c.tsv @@ websearch_to_tsquery('english', p_query)
-    ORDER BY ts_rank(c.tsv, websearch_to_tsquery('english', p_query)) DESC
+    ORDER BY ts_rank(c.tsv, websearch_to_tsquery('english', p_query)) DESC,
+             c.chunk_id
     LIMIT p_limit;
 $$;

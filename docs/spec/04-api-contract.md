@@ -87,8 +87,8 @@ All responses JSON unless noted. Errors: see envelope above (`status:"error"` + 
   2. `event: evidence` → array of evidence items with provenance (id, doc, page, table?) — sent before generation so the UI can show "looking at…" state.
   3. `event: delta` → `{ "text": "..." }` repeated (answer tokens, with inline citation markers like `[1]`).
   4. `event: citations` → final citation list with `verified` flags and bbox regions (post-verification).
-  5. `event: done` → `{ "refused": false, "tokens_in": 0, "tokens_out": 0, "latency_ms": 0 }`
-- Refusal case: `meta` → `evidence` (empty) → `delta` with the refusal text → `done` with `"refused": true`.
+  5. `event: done` → `{ "refused": false, "tokens_in": 0, "tokens_out": 0, "latency_ms": 0, "query_id": 42 }` — `query_id` is the stored log id (additive field); `null` only when a pre-meta failure prevented logging.
+- Refusal case: `meta` → `evidence` → `delta` with the refusal text → `done` with `"refused": true`.
 
 ### GET /queries/{id} — history entry
 - Returns stored question, answer, citations, stats.
