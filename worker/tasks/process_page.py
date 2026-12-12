@@ -1,0 +1,436 @@
+"""Per-page ingestion job (M1 Feature 2) — the worker half of spec 05.
+
+One Celery task = one page = one checkpointed unit:
+    claim (atomic) → load PDF bytes → Docling extract (prose / tables /
+    figures) → store through ONE gateway write (idempotent replace) →
+    complete → finalize document status.
+
+Embeddings are Feature 3: chunks are stored with embedding NULL here.
+
+WHY the DB owns the state machine (claim/fail/complete/finalize): the worker
+process can crash or be killed at any instant (task_acks_late re-delivers).
+Every step below is idempotent, so the next delivery re-claims the unit and
+re-does the page — no double storage, no lost pages (spec 05 checkpointing).
+
+Docling API shapes below are NOT guessed — they were verified by live runtime
+introspection against docling 2.158.0 (see the LEAD's digest): texts are
+TextItem{.text, .label, .prov[ProvenanceItem{page_no, bbox}]}, tables carry
+TableData{table_cells[TableCell{start_row_offset_idx, text, column_header}]},
+pages is a LIST of Page{page_no, size} matched by page_no, and bboxes convert
+via bbox.to_top_left_origin(page_height).
+"""
+
+import hashlib
+import io
+import json
+import logging
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+from app.db.gateway import execute_query
+from worker.celery_app import celery_app
+from worker.tasks.docling_engine import get_converter
+
+logger = logging.getLogger(__name__)
+
+MAX_ATTEMPTS = 3
+# spec 05: exponential backoff 10s → 60s → 300s. Index = attempt that just
+# failed (attempt 1 fails → wait 10s, attempt 2 fails → wait 60s).
+BACKOFF_SCHEDULE = [10, 60, 300]
+
+# spec 05: prose chunks grouped to ~300–500 tokens. Words are a good enough
+# token proxy for grouping (readable first; no tokenizer dependency).
+CHUNK_TARGET_WORDS = 300
+
+# Boilerplate labels are dropped from prose chunks; everything else —
+# including unknown labels — is KEPT. WHY skip-list over keep-list: no
+# content is ever silently dropped (spec NFR2); we only remove what we KNOW
+# is page furniture, not whatever the extractor invents as a new label.
+SKIP_LABELS = {"page_header", "page_footer", "footnote"}
+
+
+def _is_retryable(exc: Exception) -> bool:
+    """Classify failures: transient (retry) vs permanent (give up).
+
+    Retryable = infrastructure flakiness (timeouts, lost connections) where a
+    second attempt plausibly succeeds. Everything else — corrupt PDFs, code
+    bugs — fails permanently rather than burning 3 attempts. 429/backoff
+    pacing arrives with Feature 3 (rate limiter).
+    """
+    # Missing version file is unhealable — retrying cannot make the row or
+    # the file appear. Check BEFORE the OSError branch: FileNotFoundError
+    # IS an OSError subclass, and without this guard it would burn all 3
+    # attempts on a condition no attempt can fix.
+    if isinstance(exc, FileNotFoundError):
+        return False
+    return isinstance(exc, (TimeoutError, ConnectionError, OSError))
+
+
+def _parse_numeric(value_text: str | None) -> float | None:
+    """Best-effort numeric parse of a cell value (spec 05: NULL if not numeric).
+
+    Handles the common financial formats: thousand separators, currency
+    symbols, and accounting negatives like "(1,200.50)". Non-numeric text
+    (labels, dates-as-strings) returns None — that's data, not an error.
+    """
+    if not value_text:
+        return None
+    cleaned = value_text.strip()
+    negative = cleaned.startswith("(") and cleaned.endswith(")")
+    cleaned = cleaned.strip("()").replace(",", "").replace(" ", "")
+    cleaned = re.sub(r"[^0-9.\-]", "", cleaned)
+    if not cleaned or cleaned in {"-", ".", "-."}:
+        return None
+    try:
+        number = float(cleaned)
+    except ValueError:
+        return None
+    return -number if negative else number
+
+
+def _bbox_to_xywh(bbox: Any, page_height: float | None) -> dict[str, float] | None:
+    """Docling BoundingBox → our {x, y, w, h} jsonb shape (top-left origin).
+
+    Docling bboxes are bottom-left origin by default; the highlight overlay
+    and citations work top-left. Docling ships the exact converter we need —
+    bbox.to_top_left_origin(page_height) — so we use it instead of hand-
+    flipping axes. Without a page height there is no honest conversion.
+    """
+    if bbox is None or page_height is None:
+        return None
+    top_left = bbox.to_top_left_origin(page_height)
+    return {
+        "x": float(top_left.l),
+        "y": float(top_left.t),
+        "w": float(top_left.r) - float(top_left.l),
+        "h": float(top_left.b) - float(top_left.t),
+    }
+
+
+def _group_chunks(text_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Group adjacent text blocks into ~300+ word chunks (spec 05: 300–500).
+
+    Adjacent blocks are concatenated in reading order; the chunk keeps the
+    bbox of its FIRST block (spec 05: "bbox of first block kept") so a
+    citation jumps to where the passage starts.
+    """
+    grouped: list[dict[str, Any]] = []
+    buffer: list[dict[str, Any]] = []
+
+    for item in text_items:
+        content = (item["content"] or "").strip()
+        if not content:
+            continue
+        buffer.append(item)
+        words = sum(len(b["content"].split()) for b in buffer)
+        if words >= CHUNK_TARGET_WORDS:
+            grouped.append({"content": " ".join(b["content"] for b in buffer), "bbox": buffer[0]["bbox"]})
+            buffer = []
+
+    if buffer:  # flush the tail — even short final chunks are content
+        grouped.append({"content": " ".join(b["content"] for b in buffer), "bbox": buffer[0]["bbox"]})
+    return grouped
+
+
+def _extract_page(pdf_bytes: bytes, page_number: int, figures_dir: Path) -> dict[str, Any]:
+    """Run Docling on ONE page and build the store_page payloads.
+
+    Returns the JSON-ready payload dict for sp_ingestion_store_page (the
+    task json.dumps-es each collection). The only disk write is figure
+    images; all content goes to the DB through the single gateway call.
+    """
+    from docling_core.types.io import DocumentStream  # verified import path
+
+    stream = DocumentStream(name="original.pdf", stream=io.BytesIO(pdf_bytes))
+    result = get_converter().convert(
+        stream,
+        raises_on_error=True,
+        page_range=(page_number, page_number),  # 1-based, inclusive (verified)
+    )
+    doc = result.document
+
+    # result.pages is a LIST of Page{page_no, size} — page_range yields only
+    # the requested page, so match by page_no, never by index.
+    page_item = next((p for p in result.pages if p.page_no == page_number), None)
+    page_height = float(page_item.size.height) if page_item is not None else None
+
+    def _on_this_page(prov_list: Any) -> bool:
+        """True when an item's first provenance entry sits on OUR page."""
+        return bool(prov_list) and int(prov_list[0].page_no) == page_number
+
+    # --- prose -----------------------------------------------------------------
+    text_items: list[dict[str, Any]] = []
+    for item in doc.texts:
+        if not _on_this_page(item.prov):
+            continue
+        if item.label in SKIP_LABELS:   # page furniture only — see SKIP_LABELS
+            continue
+        text_items.append({
+            "content": item.text,
+            "bbox": _bbox_to_xywh(item.prov[0].bbox, page_height),
+            # chunks.kind comes from the spec's enum: caption items keep their
+            # identity, everything else is prose.
+            "kind": "caption" if item.label == "caption" else "prose",
+        })
+
+    chunk_rows = [
+        {"content": c["content"], "bbox": c["bbox"], "kind": c["kind"], "confidence": 1.0}
+        for c in _group_chunks(text_items)
+    ]
+
+    # --- tables ------------------------------------------------------------------
+    table_rows: list[dict[str, Any]] = []
+    for table_item in doc.tables:
+        if not _on_this_page(table_item.prov):
+            continue
+        table_data = table_item.data
+        n_rows = int(table_data.num_rows)
+        n_cols = int(table_data.num_cols)
+
+        # Header labels: cells flagged column_header=True, keyed by their
+        # column — copied onto every data cell in that column (spec 03).
+        header_by_col = {
+            int(cell.start_col_offset_idx): (cell.text or "").strip()
+            for cell in table_data.table_cells
+            if cell.column_header
+        }
+
+        cell_rows: list[dict[str, Any]] = []
+        for cell in table_data.table_cells:
+            value_text = (cell.text or "").strip()
+            col = int(cell.start_col_offset_idx)
+            cell_rows.append({
+                "row_index": int(cell.start_row_offset_idx),  # 0 = header row (spec 03)
+                "col_index": col,
+                "column_name": header_by_col.get(col) or None,
+                "value_text": value_text or None,
+                "value_numeric": _parse_numeric(value_text),
+                "page_number": page_number,
+            })
+
+        title = (table_item.caption_text(doc) or "").strip() or None
+        table_rows.append({
+            "title": title,
+            "page_start": page_number,
+            "page_end": page_number,   # cross-page merge is the M2 split-table rule
+            "n_rows": n_rows,
+            "n_cols": n_cols,
+            "markdown": table_item.export_to_markdown(doc=doc),
+            "status": "parsed",
+            "confidence": 1.0,
+            "warning": None,
+            "cells": cell_rows,
+        })
+
+    # --- figures -------------------------------------------------------------------
+    figure_rows: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
+    pictures_on_page = 0
+    for index, picture_item in enumerate(doc.pictures):
+        if not _on_this_page(picture_item.prov):
+            continue
+        pictures_on_page += 1
+
+        image = picture_item.get_image(doc)  # verified: PIL image or None
+        if image is None:
+            continue  # no embedded raster — nothing honest to store
+
+        figures_dir.mkdir(parents=True, exist_ok=True)
+        target = figures_dir / f"page{page_number}_{index}.png"
+        image.save(target, format="PNG")
+
+        caption = (picture_item.caption_text(doc) or "").strip() or None
+        figure_rows.append({
+            "bbox": _bbox_to_xywh(picture_item.prov[0].bbox, page_height),
+            "file_path": target.as_posix(),
+            "caption": caption,
+        })
+        if caption is None:
+            # NFR2: a figure nobody can talk about is still made visible.
+            warnings.append({
+                "kind": "figure_without_caption",
+                "message": "Figure extracted without a caption.",
+                "page_number": page_number,
+            })
+
+    # --- OCR confidence -------------------------------------------------------
+    # Docling's ConfidenceReport carries REAL per-page scores (verified:
+    # PageConfidenceScores{parse_score, layout_score, table_score, ocr_score},
+    # 0.0–1.0). ocr_score measures OCR quality — we store it only when it is
+    # actually present AND > 0: a 0.0/absent score means the page wasn't
+    # OCR'd, which is "no data", not "worst possible OCR" (spec: don't invent).
+    ocr_confidence = None
+    page_scores = getattr(result.confidence, "pages", {}).get(page_number)
+    if page_scores is not None:
+        score = getattr(page_scores, "ocr_score", None)
+        if score is not None and float(score) > 0:
+            ocr_confidence = float(score)
+
+    # --- page hash + quality gate ----------------------------------------------------
+    # sha256 of the page's normalized text drives update-diffing (M2): only
+    # changed pages get reprocessed. Normalization = collapse all whitespace,
+    # so extraction-ordering artifacts don't produce phantom diffs.
+    raw_text = " ".join(t["content"] for t in text_items)
+    normalized = re.sub(r"\s+", " ", raw_text).strip()
+    page_hash = hashlib.sha256(normalized.encode("utf-8")).hexdigest() if normalized else None
+
+    if not text_items and not table_rows:
+        # spec 05 no-silent-loss table: page processed, content genuinely
+        # absent → warning + unit still 'done'.
+        warnings.append({
+            "kind": "unparseable_section",
+            "message": "Page yielded no extractable text or tables.",
+            "page_number": page_number,
+        })
+
+    # Scanned detection (LEAD-approved heuristic — Docling exposes no flag):
+    # zero text survived extraction but the page carries images → it was
+    # image-only, i.e. scanned. OCR confidence stays NULL when unavailable.
+    return {
+        "chunks": chunk_rows,
+        "tables": table_rows,
+        "figures": figure_rows,
+        "warnings": warnings,
+        "page_hash": page_hash,
+        "is_scanned": not text_items and pictures_on_page > 0,
+        "ocr_confidence": ocr_confidence,
+    }
+
+
+@celery_app.task(bind=True, max_retries=3)
+def process_page(self, document_id: int, version_no: int, page_number: int) -> str:
+    """Ingest one page of one document version (spec 05 worker loop)."""
+    started = time.monotonic()
+    logger.info(
+        "Page job start doc=%s v=%s page=%s (delivery %s)",
+        document_id, version_no, page_number, getattr(self.request, "retries", 0) + 1,
+    )
+
+    # 1) Atomic claim: flips pending→processing (+attempts, started_at) ONLY
+    #    if claimable. A re-delivered job whose unit is already 'processing'
+    #    or terminal exits here without touching anything.
+    claim = execute_query(
+        "write",
+        "sp_ingestion_claim_unit",
+        {"p_document_id": document_id, "p_version_no": version_no, "p_page_number": page_number},
+    )
+    outcome = claim[0] if claim else {}
+    if not outcome.get("p_claimed"):
+        logger.info("Page job skipped doc=%s page=%s (not claimable)", document_id, page_number)
+        return "already_claimed"
+    attempts = int(outcome["p_attempts"])
+
+    # 2) The card reads 'processing' the moment any page is under work.
+    execute_query(
+        "write",
+        "sp_ingestion_set_document_status",
+        {"p_document_id": document_id, "p_status": "processing"},
+    )
+
+    try:
+        # 3) Load the exact file bytes for THIS document version.
+        file_rows = execute_query(
+            "read",
+            "fn_ingestion_get_version_file",
+            {"p_document_id": document_id, "p_version_no": version_no},
+        )
+        if not file_rows:
+            raise FileNotFoundError(f"No stored file for doc={document_id} v={version_no}")
+        storage_path = file_rows[0]["storage_path"]
+        pdf_bytes = Path(storage_path).read_bytes()
+
+        # Figures land next to the PDF: storage/<hash16>/v1/figures/.
+        figures_dir = Path(storage_path).parent / "figures"
+
+        # 4) Extract + store EVERYTHING through one atomic write (idempotent
+        #    replace — a redelivered page overwrites its old content).
+        payloads = _extract_page(pdf_bytes, page_number, figures_dir)
+        execute_query(
+            "write",
+            "sp_ingestion_store_page",
+            {
+                "p_document_id": document_id,
+                "p_version_no": version_no,
+                "p_page_number": page_number,
+                "p_page_hash": payloads["page_hash"],
+                "p_is_scanned": payloads["is_scanned"],
+                "p_ocr_confidence": payloads["ocr_confidence"],
+                "p_chunks": json.dumps({"chunks": payloads["chunks"]}),
+                "p_tables": json.dumps({"tables": payloads["tables"]}),
+                "p_figures": json.dumps({"figures": payloads["figures"]}),
+                "p_warnings": json.dumps(payloads["warnings"]),
+            },
+        )
+
+        # 5) Complete + roll the document status up when this was the last page.
+        execute_query(
+            "write",
+            "sp_ingestion_complete_unit",
+            {"p_document_id": document_id, "p_version_no": version_no, "p_page_number": page_number},
+        )
+        finalize = execute_query(
+            "write",
+            "sp_ingestion_finalize_document",
+            {"p_document_id": document_id, "p_version_no": version_no},
+        )
+        final_status = finalize[0]["p_final_status"] if finalize else None
+        logger.info(
+            "Page job done doc=%s page=%s duration=%.1fs chunks=%s tables=%s figures=%s%s",
+            document_id, page_number, time.monotonic() - started,
+            len(payloads["chunks"]), len(payloads["tables"]), len(payloads["figures"]),
+            f" doc={final_status}" if final_status else "",
+        )
+        return "done"
+
+    except Exception as exc:  # noqa: BLE001 — every failure must hit the checkpoint
+        retryable = _is_retryable(exc)
+        error_text = f"{type(exc).__name__}: {exc}"
+        try:
+            failure = execute_query(
+                "write",
+                "sp_ingestion_fail_unit",
+                {
+                    "p_document_id": document_id,
+                    "p_version_no": version_no,
+                    "p_page_number": page_number,
+                    "p_error": error_text,
+                    "p_retryable": retryable,
+                },
+            )
+            unit_status = failure[0]["p_unit_status"] if failure else "failed"
+        except Exception as fail_exc:
+            # WHY this nested guard: an exception INSIDE the failure handler
+            # must not mask the original extraction error — the caller/tester
+            # needs to see what actually broke. The unit may stay 'processing'
+            # here; the claim's 15-minute lease reclaims it (see
+            # sp_ingestion_claim_unit), so the page is still recoverable.
+            logger.error(
+                "fail_unit itself failed doc=%s page=%s: %s (original error: %s)",
+                document_id, page_number, fail_exc, error_text,
+            )
+            raise exc
+        logger.warning(
+            "Page job failed doc=%s page=%s attempt=%s retryable=%s unit=%s: %s",
+            document_id, page_number, attempts, retryable, unit_status, error_text,
+        )
+
+        if unit_status == "pending":
+            # Transient failure with attempts left: the unit went back to
+            # 'pending', so the retry re-claims cleanly (attempts+1 there).
+            # countdown comes from the schedule; guard against overflow.
+            # NOTE: if the worker dies between the fail_unit commit and this
+            # retry publish, the pending unit has no queued message — M2's
+            # retry endpoint is the designated recovery path for that window.
+            countdown = BACKOFF_SCHEDULE[min(attempts, len(BACKOFF_SCHEDULE)) - 1]
+            raise self.retry(exc=exc, countdown=countdown)
+
+        # Permanent failure (or retries exhausted): finalize so the document
+        # moves to partial/failed once every other page is terminal.
+        execute_query(
+            "write",
+            "sp_ingestion_finalize_document",
+            {"p_document_id": document_id, "p_version_no": version_no},
+        )
+        return "failed"

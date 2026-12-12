@@ -163,7 +163,27 @@ async def create_document(
             existing_filename=outcome.get("p_existing_filename") or filename,
         )
 
-    return {"document_id": outcome["p_document_id"], "status": "queued"}
+    document_id = outcome["p_document_id"]
+
+    # Enqueue AFTER the create committed — the page tickets exist only now
+    # (spec 05 order: create units → enqueue jobs). One job per page.
+    # Function-level import on purpose: the task module pulls in Docling
+    # (heavy AI libraries) and we don't want that loaded on every API import
+    # — only when an upload actually happens.
+    from worker.tasks.process_page import process_page
+
+    for page_number in range(1, total_pages + 1):
+        process_page.delay(document_id, 1, page_number)
+
+    # Flip the card immediately so the UI shows live progress (spec FR1);
+    # the worker's finalize step moves it to ready/partial/failed later.
+    await aexecute_query(
+        "write",
+        "sp_ingestion_set_document_status",
+        {"p_document_id": document_id, "p_status": "processing"},
+    )
+
+    return {"document_id": document_id, "status": "processing"}
 
 
 async def list_documents() -> list[dict[str, Any]]:
