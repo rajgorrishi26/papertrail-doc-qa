@@ -1,0 +1,12 @@
+# Connects the official GitHub MCP server (remote, streamable-http).
+# First use triggers GitHub OAuth in the browser — no Personal Access Token needed.
+# failOnStartupError=false: GitHub returns 401 until OAuth completes; the client
+# should retry/trigger the flow instead of hard-failing the bundle.
+- insert:
+    - id: github-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: github
+        transport: streamable-http
+        url: https://api.githubcopilot.com/mcp/
+        failOnStartupError: false

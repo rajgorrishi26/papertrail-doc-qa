@@ -276,11 +276,15 @@ $$;
 
 -- ----------------------------------------------------------------------------
 -- Mark a page unit done. Called after store_page committed successfully.
+-- p_elapsed_seconds: wall-clock time this attempt took — NFR1 wants per-
+-- document processing time, accumulated on EVERY attempt (success and
+-- failure alike), so the cost ledger never shows a free lunch.
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE PROCEDURE sp_ingestion_complete_unit(
-    p_document_id bigint,
-    p_version_no  integer,
-    p_page_number integer
+    p_document_id     bigint,
+    p_version_no      integer,
+    p_page_number     integer,
+    p_elapsed_seconds real
 )
 LANGUAGE plpgsql
 AS $$
@@ -293,6 +297,11 @@ BEGIN
        AND unit_type   = 'page'
        AND unit_key    = p_page_number
        AND deleted_at IS NULL;
+
+    UPDATE documents
+       SET seconds_spent = seconds_spent + p_elapsed_seconds
+     WHERE document_id = p_document_id
+       AND deleted_at IS NULL;
 END;
 $$;
 
@@ -304,11 +313,12 @@ $$;
 -- between "record failure" and "re-enqueue" still leaves a consistent unit.
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE PROCEDURE sp_ingestion_fail_unit(
-    p_document_id bigint,
-    p_version_no  integer,
-    p_page_number integer,
-    p_error       text,
-    p_retryable   boolean,
+    p_document_id     bigint,
+    p_version_no      integer,
+    p_page_number     integer,
+    p_error           text,
+    p_retryable       boolean,
+    p_elapsed_seconds real,                  -- NFR1: failed attempts cost time too
     INOUT p_unit_status text DEFAULT NULL,   -- 'pending' = will be retried
     INOUT p_attempts    integer DEFAULT NULL
 )
@@ -333,6 +343,11 @@ BEGIN
        AND unit_key    = p_page_number
        AND deleted_at IS NULL
     RETURNING status, attempts INTO p_unit_status, p_attempts;
+
+    UPDATE documents
+       SET seconds_spent = seconds_spent + p_elapsed_seconds
+     WHERE document_id = p_document_id
+       AND deleted_at IS NULL;
 END;
 $$;
 

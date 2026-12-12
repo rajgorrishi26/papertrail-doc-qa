@@ -365,10 +365,16 @@ def process_page(self, document_id: int, version_no: int, page_number: int) -> s
         )
 
         # 5) Complete + roll the document status up when this was the last page.
+        # Elapsed seconds accumulate into documents.seconds_spent (NFR1).
         execute_query(
             "write",
             "sp_ingestion_complete_unit",
-            {"p_document_id": document_id, "p_version_no": version_no, "p_page_number": page_number},
+            {
+                "p_document_id": document_id,
+                "p_version_no": version_no,
+                "p_page_number": page_number,
+                "p_elapsed_seconds": time.monotonic() - started,
+            },
         )
         finalize = execute_query(
             "write",
@@ -387,6 +393,9 @@ def process_page(self, document_id: int, version_no: int, page_number: int) -> s
     except Exception as exc:  # noqa: BLE001 — every failure must hit the checkpoint
         retryable = _is_retryable(exc)
         error_text = f"{type(exc).__name__}: {exc}"
+        # Failed attempts cost real time too — pass them to the ledger so
+        # seconds_spent is truthful on partial/failed documents (NFR1).
+        elapsed_seconds = time.monotonic() - started
         try:
             failure = execute_query(
                 "write",
@@ -397,6 +406,7 @@ def process_page(self, document_id: int, version_no: int, page_number: int) -> s
                     "p_page_number": page_number,
                     "p_error": error_text,
                     "p_retryable": retryable,
+                    "p_elapsed_seconds": elapsed_seconds,
                 },
             )
             unit_status = failure[0]["p_unit_status"] if failure else "failed"
