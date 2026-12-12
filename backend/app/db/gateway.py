@@ -102,7 +102,7 @@ async def aexecute_query(kind: str, name: str, params: dict[str, Any] | None = N
     return await asyncio.to_thread(execute_query, kind, name, params)
 
 
-def execute_raw_select(sql: str, params: dict[str, Any] | None = None):
+def execute_raw_select(sql: str):
     """Run a VALIDATED, LLM-generated read-only SELECT (M3-F2 exception).
 
     Spec 02's gateway rule bends here — and only here — for the table path:
@@ -120,6 +120,12 @@ def execute_raw_select(sql: str, params: dict[str, Any] | None = None):
         function-call DML fails on privilege, future tables stay leak-safe
         by default. SET LOCAL is transaction-scoped, so role and timeout
         expire with this statement (the app user holds membership via V6).
+
+    NO bind parameters, by design: the LLM inlines literal values (e.g.
+    ILIKE '%Alpha Corp%'), and psycopg3 — with no params argument — sends
+    the statement verbatim, so LIKE wildcards are never misread as
+    placeholders (the live incident: '%A' was rejected as an invalid '%o'-
+    style placeholder, killing the whole table path for LIKE patterns).
     Anything else raises ValueError instead of reaching the database.
     """
     cleaned = sql.strip()
@@ -142,11 +148,12 @@ def execute_raw_select(sql: str, params: dict[str, Any] | None = None):
             # config — safe to interpolate where SET forbids bind parameters.
             cur.execute("SET LOCAL ROLE qa_readonly")
             cur.execute(f"SET LOCAL statement_timeout = '{settings.QA_SQL_TIMEOUT_SECONDS}s'")
-            cur.execute(cleaned, params or {})
+            # NOTE: no params argument — see the docstring on LIKE wildcards.
+            cur.execute(cleaned)
             columns = [description[0] for description in cur.description]
             return [dict(zip(columns, row)) for row in cur.fetchall()]
 
 
-async def aexecute_raw_select(sql: str, params: dict[str, Any] | None = None):
+async def aexecute_raw_select(sql: str):
     """Async twin of execute_raw_select (same thread-offload rationale)."""
-    return await asyncio.to_thread(execute_raw_select, sql, params)
+    return await asyncio.to_thread(execute_raw_select, sql)
