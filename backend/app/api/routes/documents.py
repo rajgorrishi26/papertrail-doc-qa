@@ -1,17 +1,17 @@
-"""Documents API routes (M1 feature 1) — thin per spec 02.
+"""Documents API routes (M1) — thin per spec 02, envelope per spec 04.
 
-Each handler: validate → call documents_service → shape the HTTP response.
-No business logic and no DB access live here; even error bodies follow the
-contract (spec 04: {"error": {"code", "message"}}), which is why these
-handlers return JSONResponse directly instead of raising HTTPException
-(HTTPException would wrap everything in {"detail": ...}).
+Each handler: validate → call documents_service → wrap in the response
+envelope. NOTHING else happens here:
 
-NOTE (learned the hard way): every decorator below pins response_model=None.
-The handlers return raw dicts / JSONResponse, and dict-union-Response return
-annotations are NOT valid Pydantic response fields — without response_model
-=None FastAPI tries to build a response model from the annotation and dies
-AT IMPORT TIME. response_model=None also keeps datetime → ISO 8601 encoding
-via jsonable_encoder, which a hand-built JSONResponse cannot do.
+  * Error bodies are never built in routes — services raise AppError
+    subclasses and main.py's global exception handlers produce the error
+    envelope ({"status": "error", ...}). That's why there is no try/except.
+  * Success bodies go through responses.ok(...) so the wire format
+    ({"status": "success", "code", "data"}) can't drift between endpoints;
+    ok() also handles datetime → ISO 8601 encoding safely.
+  * response_model=None is pinned on every decorator: these handlers return
+    JSONResponse, and letting FastAPI build a response model from dict-style
+    annotations fails AT IMPORT TIME (that exact crash shipped once already).
 
 Verification lesson: `py_compile` only catches SYNTAX errors — decorator and
 annotation failures surface at import. Backend self-check that catches them:
@@ -21,8 +21,8 @@ annotation failures surface at import. Backend self-check that catches them:
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import JSONResponse
 
+from app.api.responses import ok
 from app.services import documents_service
-from app.services.documents_service import DuplicateDocumentError, InvalidUploadError
 
 router = APIRouter()
 
@@ -32,63 +32,29 @@ async def upload_document(
     file: UploadFile = File(...),
     source: str = Form("other"),
 ) -> JSONResponse:
-    """Upload a PDF → 202 {document_id, status}. Processing is async (worker)."""
+    """Upload a PDF → 202 envelope {document_id, status}. Processing is async."""
     file_bytes = await file.read()
-    try:
-        result = await documents_service.create_document(
-            file_bytes=file_bytes,
-            filename=file.filename or "",
-            source=source,
-        )
-    except InvalidUploadError as exc:
-        return JSONResponse(
-            status_code=400,
-            content={"error": {"code": "invalid_file", "message": str(exc)}},
-        )
-    except DuplicateDocumentError as exc:
-        # Body exactly per spec 04: name the existing document so the UI can
-        # link to it. Note: spec's Conventions section wins over its example
-        # string — ids serialize as JSON integers, not strings.
-        return JSONResponse(
-            status_code=409,
-            content={
-                "error": {
-                    "code": "duplicate_document",
-                    "message": f"This file is already in your library as {exc.existing_filename}.",
-                    "existing_document_id": exc.existing_document_id,
-                }
-            },
-        )
-    return JSONResponse(status_code=202, content=result)
+    result = await documents_service.create_document(
+        file_bytes=file_bytes,
+        filename=file.filename or "",
+        source=source,
+    )
+    return ok("document_uploaded", result, status_code=202)
 
 
 @router.get("/api/documents", response_model=None)
-async def list_documents() -> list[dict]:
-    """All active documents, newest first (list-card shape from the DB function).
-
-    Returns the raw list — rows carry datetimes (created_at), which only
-    FastAPI's jsonable_encoder can serialize (ISO 8601). JSONResponse here
-    would 500 on json.dumps.
-    """
-    return await documents_service.list_documents()
+async def list_documents() -> JSONResponse:
+    """All active documents, newest first (list-card shape from the DB function)."""
+    documents = await documents_service.list_documents()
+    return ok("document_list", documents)
 
 
 @router.get("/api/documents/{document_id}", response_model=None)
-async def get_document(document_id: int) -> dict | JSONResponse:
-    """Detail for one document (pages, tables, warnings, stats) or 404.
+async def get_document(document_id: int) -> JSONResponse:
+    """Detail for one document (pages, tables, warnings, stats).
 
-    Same datetime rule as the list: the success body goes back as a plain
-    dict; JSONResponse is reserved for error bodies (no datetimes).
+    Unknown/soft-deleted id → NotFoundError raised by the service → 404
+    envelope from the global handler.
     """
     document = await documents_service.get_document(document_id)
-    if document is None:
-        return JSONResponse(
-            status_code=404,
-            content={
-                "error": {
-                    "code": "document_not_found",
-                    "message": f"No document with id {document_id}.",
-                }
-            },
-        )
-    return document
+    return ok("document_detail", document)

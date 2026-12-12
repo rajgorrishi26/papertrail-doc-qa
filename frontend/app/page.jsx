@@ -4,11 +4,14 @@
 
 async function getHealth() {
   // BACKEND_URL is set by docker-compose (http://backend:8000 — service name).
+  // /api/health answers in the spec-04 envelope — the report lives in
+  // `data` ({db, redis, overall}).
   const base = process.env.BACKEND_URL || "http://backend:8000";
   try {
     const response = await fetch(`${base}/api/health`, { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return await response.json();
+    const envelope = await response.json();
+    return envelope.data;
   } catch {
     // Backend not reachable yet (e.g., still starting) — show a friendly state.
     return null;
@@ -18,13 +21,15 @@ async function getHealth() {
 // Stopgap for M1: prove the documents API is wired. PRE-AUTH STOPGAP —
 // M1A's JWT guard will reject this unauthenticated fetch; replace at M1A/M4.
 // The real Document Library UI replaces this in M4 (docs/spec/07-frontend-spec.md).
+// NOTE: /api/documents now answers in the spec-04 envelope — the array
+// lives under `data` ({"status": "success", "code", "data": [...]}).
 async function getDocumentCount() {
   const base = process.env.BACKEND_URL || "http://backend:8000";
   try {
     const response = await fetch(`${base}/api/documents`, { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const documents = await response.json();
-    return documents.length;
+    const envelope = await response.json();
+    return envelope.data.length;
   } catch {
     return null;
   }
@@ -41,8 +46,9 @@ export default async function HomePage() {
       <div className="rounded-lg border border-gray-800 bg-gray-900 p-4">
         <p className="font-semibold">Backend health</p>
         {health ? (
-          <p className="mt-1 text-green-400">
-            ✅ db: {health.db} · redis: {health.redis}
+          <p className={`mt-1 ${health.overall === "ok" ? "text-green-400" : "text-amber-400"}`}>
+            {health.overall === "ok" ? "✅" : "⚠️"} overall: {health.overall} · db: {health.db} ·
+            redis: {health.redis}
           </p>
         ) : (
           <p className="mt-1 text-amber-400">

@@ -19,6 +19,7 @@ from typing import Any
 from pypdf import PdfReader
 
 from app.core.config import settings
+from app.core.errors import DuplicateDocumentError, InvalidUploadError, NotFoundError
 from app.db.gateway import aexecute_query
 
 logger = logging.getLogger(__name__)
@@ -30,30 +31,12 @@ PDF_MAGIC = b"%PDF-"
 ALLOWED_SOURCES = {"edgar", "pubtabnet", "docvqa", "other"}
 
 
-class InvalidUploadError(Exception):
-    """The uploaded file is not something we can process (→ HTTP 400)."""
-
-
-class DuplicateDocumentError(Exception):
-    """The file's hash already exists in an active document (→ HTTP 409).
-
-    Carries the offending document's identity so the route can build the
-    spec-04 409 body ("already in your library as <filename>") without a
-    second lookup.
-    """
-
-    def __init__(self, existing_document_id: int, existing_filename: str) -> None:
-        super().__init__(f"This file is already in your library as {existing_filename}.")
-        self.existing_document_id = existing_document_id
-        self.existing_filename = existing_filename
-
-
 def validate_upload(file_bytes: bytes, filename: str) -> None:
     """Reject anything that is not a plausible PDF within the size limit.
 
-    Raises InvalidUploadError with a user-readable message; the route turns
-    that into a 400. Checks run before any disk/DB write, so a rejected
-    upload leaves zero side effects.
+    Raises InvalidUploadError (an AppError → the global handler turns it
+    into the 400 envelope). Checks run before any disk/DB write, so a
+    rejected upload leaves zero side effects.
     """
     if not filename:
         raise InvalidUploadError("The uploaded file must have a name.")
@@ -188,7 +171,16 @@ async def list_documents() -> list[dict[str, Any]]:
     return await aexecute_query("read", "fn_documents_list", {})
 
 
-async def get_document(document_id: int) -> dict[str, Any] | None:
-    """One document's detail (shape owned by fn_document_get); None = not found."""
+async def get_document(document_id: int) -> dict[str, Any]:
+    """One document's detail (shape owned by fn_document_get).
+
+    Raises NotFoundError (→ 404 envelope) when the id is unknown or the
+    document is soft-deleted.
+    """
     rows = await aexecute_query("read", "fn_document_get", {"p_document_id": document_id})
-    return rows[0] if rows else None
+    if not rows:
+        raise NotFoundError(
+            "document_not_found",
+            f"No document with id {document_id}.",
+        )
+    return rows[0]

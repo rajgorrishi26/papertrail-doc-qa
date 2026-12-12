@@ -8,12 +8,19 @@ app.db.gateway.execute_query(); no business code writes SQL.
 """
 
 from contextlib import asynccontextmanager
+import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.responses import error
 from app.api.routes import documents, health
 from app.core.config import settings
+from app.core.errors import AppError
 from app.db.pool import close_pool, init_pool
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -33,6 +40,72 @@ app = FastAPI(
 
 app.include_router(health.router)
 app.include_router(documents.router)
+
+# ---------------------------------------------------------------------------
+# Global exception handlers (spec 04 "Response envelope").
+#
+# WHY handlers instead of per-route try/except: routes stay ultra-thin —
+# services raise typed AppError subclasses and the WHOLE app converts them
+# to the one error envelope here. New endpoints get correct error handling
+# for free. The generic Exception handler is the last-resort net: it keeps
+# the client-facing shape stable while the full traceback goes to the LOGS,
+# never into a response (stack traces leak implementation details attackers
+# can mine — we log, we don't echo).
+# ---------------------------------------------------------------------------
+
+
+@app.exception_handler(AppError)
+async def handle_app_error(request: Request, exc: AppError):
+    """Expected failures (raise AppError subclass anywhere) → error envelope."""
+    return error(exc.code, exc.message, exc.status_code, exc.details)
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(request: Request, exc: RequestValidationError):
+    """Request payload/query failures → 422 envelope, replacing FastAPI's
+    default {"detail": [...]} shape.
+
+    Each error is trimmed to the stable loc/msg/type triple: raw errors()
+    entries can carry non-JSON-safe ctx values and a noisy "url" field.
+    """
+    return error(
+        "validation_error",
+        "The request failed validation.",
+        422,
+        details={
+            "fields": [
+                {"loc": e.get("loc"), "msg": e.get("msg"), "type": e.get("type")}
+                for e in exc.errors()
+            ]
+        },
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def handle_http_exception(request: Request, exc: StarletteHTTPException):
+    """Framework-level HTTP errors (404 unknown path, 405 wrong method, …)
+    → the envelope, replacing Starlette's default {"detail": ...} body.
+
+    WHY registered on the STARLETTE exception: services raise AppError
+    subclasses, but the framework itself raises plain HTTPException for
+    rejections that happen BEFORE any route runs (unknown path, wrong
+    method). FastAPI's own HTTPException subclasses Starlette's, so one
+    handler here catches both. M1A's auth will raise AppError subclasses,
+    but this stays as a safety net so no response can escape the envelope.
+    """
+    code = "not_found" if exc.status_code == 404 else "http_error"
+    return error(code, str(exc.detail), exc.status_code)
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(request: Request, exc: Exception):
+    """Unexpected failures → generic 500 envelope; traceback only in logs."""
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return error(
+        "internal_error",
+        "Something went wrong on our side. Please try again later.",
+        500,
+    )
 
 # Future routers (added by their feature commits, per the development workflow):
 #   auth (M1A), queries (M3), stats (M6), eval (M6)

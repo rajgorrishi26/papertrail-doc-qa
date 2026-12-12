@@ -1,6 +1,25 @@
 # 04 — API Contract
 
-Base URL: `http://localhost:8000/api`. All responses JSON unless noted. Errors: `{ "error": { "code": string, "message": string } }` with proper HTTP status.
+Base URL: `http://localhost:8000/api`. 
+
+## Response envelope (all endpoints, success AND errors)
+
+Every response — success or error — uses ONE envelope shape:
+
+```json
+// success (HTTP 200/202/...)
+{ "status": "success", "code": "<operation-code>", "data": { ...payload... } }
+
+// error (HTTP 4xx/5xx)
+{ "status": "error", "code": "<error-code>", "message": "<human-readable>", "details": { ...optional... } }
+```
+
+- Implemented via `app/api/responses.py` helpers (`ok(code, data)` / `error(code, message, status, details)`) — routes never hand-build JSONResponse.
+- Typed exceptions subclass `app/core/errors.py::AppError` (code, message, HTTP status, details); global exception handlers in `main.py` convert them to the error envelope. FastAPI validation errors (422) and unexpected exceptions (500, logged, no stack trace leaked) also produce the envelope.
+- Examples: success `{ "status": "success", "code": "document_uploaded", "data": { "document_id": 1, "status": "queued" } }`; error `{ "status": "error", "code": "duplicate_document", "message": "This file is already in your library as a.pdf.", "details": { "existing_document_id": 1, "existing_filename": "a.pdf" } }`.
+- **Per-endpoint examples below show the PAYLOAD (the value inside `data`) with each endpoint's operation code** — e.g. POST /documents returns code `document_uploaded` with the payload shown; GET /documents returns code `document_list` with the array as `data`.
+
+All responses JSON unless noted. Errors: see envelope above (`status:"error"` + code + message; `details` optional).
 
 ## Authentication
 
@@ -25,7 +44,7 @@ Base URL: `http://localhost:8000/api`. All responses JSON unless noted. Errors: 
 - Request: `multipart/form-data` with `file` (PDF) and optional `source` field.
 - Response `202`: `{ "document_id": "...", "status": "queued" }`
 - Validates: PDF magic bytes, max size (config, default 100 MB). Creates `documents` row + `pending` ingestion units after page count detection.
-- Duplicate guard: SHA-256 of the uploaded bytes is compared against `documents.file_hash` **before any processing**. On match → `409 Conflict`: `{ "error": { "code": "duplicate_document", "message": "This file is already in your library as <filename>.", "existing_document_id": "..." } }`. Renamed copies are caught (hash is content-based). Same filename with different content → accepted normally.
+- Duplicate guard: SHA-256 of the uploaded bytes is compared against `documents.file_hash` **before any processing**. On match → `409 Conflict` — envelope error with code `duplicate_document`: `{ "status": "error", "code": "duplicate_document", "message": "This file is already in your library as <filename>.", "details": { "existing_document_id": <int>, "existing_filename": "<filename>" } }`. Renamed copies are caught (hash is content-based). Same filename with different content → accepted normally.
 
 ### GET /documents — list
 - Response `200`: array of
