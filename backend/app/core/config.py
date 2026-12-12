@@ -33,6 +33,14 @@ class Settings(BaseSettings):
     RERANK_MODEL: str = ""          # re-ranks retrieval candidates
     EMBED_DIM: int = 1536           # must match the embedding model's output size
 
+    # --- TEMPORARY test chat provider (Z.ai GLM) — remove when the OpenRouter
+    # --- budget resets; revert = delete the ZAI_* config + set CHAT_PROVIDER
+    # --- back to "openrouter". Chat only; embeddings stay on OpenRouter/nemotron.
+    ZAI_API_KEY: str = ""
+    ZAI_BASE_URL: str = "https://api.z.ai/api/paas/v4"
+    ZAI_CHAT_MODEL: str = ""
+    CHAT_PROVIDER: str = "openrouter"   # openrouter | zai (explicit selection, no auto-detect)
+
     # --- Auth (used from M1A) ---
     JWT_SECRET: str = "dev-only-change-me"
     ACCESS_TOKEN_MINUTES: int = 15

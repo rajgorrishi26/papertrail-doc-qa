@@ -59,6 +59,8 @@ For each streamed claim + marker `[n]`:
 | LLM returns numbers without markers | backend attempts to attach citations by matching evidence; unmatched numbers are stripped (never shown uncited) |
 | SQL invalid after 2 repair attempts | fall back to text path; log the failure |
 | Duplicate uploads of same file | allowed; treated as separate documents |
+| Question-embed call rate-limited (429) | TEMPORARY degradation: keyword-only retrieval (keyword top-8, no RRF) instead of failing the question — full dual-path resumes when the budget resets; other embed failures still surface |
+| Chat provider = Z.ai (TEMPORARY test override) | `CHAT_PROVIDER=zai` routes chat calls (draft + SQL gen) to the Z.ai GLM endpoint — same OpenAI-compatible shape; embeddings unaffected |
 
 ## Metrics recorded per query
 

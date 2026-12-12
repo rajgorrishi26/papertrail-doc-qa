@@ -106,6 +106,8 @@ One repo, one clone, one `docker compose up`. FE and BE share no code — the HT
 - Unit claiming is atomic via the queue; no double processing.
 - Query latency is bounded: fixed top-k retrieval, indexed lookups; grows sub-linearly with corpus size (pgvector HNSW/IVFFlat + GIN index).
 - OpenRouter pacing: token-bucket rate limiter in the worker; on HTTP 429 → exponential backoff, job stays alive.
+- **TEMPORARY test chat provider (Z.ai GLM):** `CHAT_PROVIDER=zai` + `ZAI_*` env settings route CHAT calls (draft answers + SQL generation) to Z.ai — same OpenAI-compatible wire shape. Chat only; embeddings stay on OpenRouter/nemotron. Explicit config selection, no auto-detection. Remove when the OpenRouter budget resets; revert = delete the `ZAI_*` config.
+- **Question-embed fallback (ask flow):** when the question-embedding call is rate-limited (429), the text path degrades to keyword-only retrieval (keyword top-8, no RRF) instead of failing the question — weaker but unblocks answering; full dual-path resumes when the budget resets. Other embedding failures still surface.
 
 ## Failure philosophy
 

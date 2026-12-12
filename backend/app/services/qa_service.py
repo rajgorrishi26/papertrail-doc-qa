@@ -39,7 +39,7 @@ import httpx
 from app.core.config import settings
 from app.core.errors import NotFoundError
 from app.db.gateway import aexecute_query, aexecute_raw_select
-from app.services.embedding_service import embed_chunks
+from app.services.embedding_service import OpenRouterError, embed_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -192,31 +192,36 @@ async def _generate_sql(question: str, usage_out: dict[str, int], repair_error: 
             f"{question}\n\nYour previous SQL was rejected: {repair_error}. "
             "Return corrected SQL following the hard rules."
         )
+    # Provider selection — TEMPORARY test override (see _chat_endpoint): the
+    # reasoning-budget params below are OpenRouter-specific; Z.ai's GLM
+    # tolerates unknown fields, but keep them only when on OpenRouter to
+    # avoid provider-dependent surprises.
+    endpoint, model, api_key = _chat_endpoint()
     payload = {
-        "model": settings.CHAT_MODEL,
+        "model": model,
         "stream": False,
         # max_tokens must cover the REASONING budget too: CHAT_MODEL is a
         # reasoning model and reports reasoning.mandatory — 300 tokens got
         # consumed entirely by thinking, returning empty content (live crash).
         # 1500 leaves room for both thinking and the answer.
         "max_tokens": 1500,
-        # OpenRouter's unified reasoning control: the SQL task is mechanical,
-        # so minimal thinking keeps cost/latency down AND protects the token
-        # budget for the actual answer (catalog: supported_parameters).
-        "reasoning": {"effort": "low"},
         "messages": [
             {"role": "system", "content": SQL_SYSTEM_PROMPT},
             *SQL_FEW_SHOTS,
             {"role": "user", "content": user_content},
         ],
     }
+    if settings.CHAT_PROVIDER != "zai":
+        # OpenRouter's unified reasoning control: the SQL task is mechanical,
+        # so minimal thinking keeps cost/latency down AND protects the token
+        # budget for the actual answer (catalog: supported_parameters).
+        payload["reasoning"] = {"effort": "low"}
     headers = {
-        "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
+        "Authorization": f"Bearer {api_key}",
         "X-Title": "PaperTrail",
     }
-    url = f"{settings.OPENROUTER_BASE_URL.rstrip('/')}/chat/completions"
     async with httpx.AsyncClient(timeout=30.0) as client:
-        response = await client.post(url, headers=headers, json=payload)
+        response = await client.post(endpoint, headers=headers, json=payload)
     if response.status_code >= 400:
         raise RuntimeError(f"OpenRouter SQL generation HTTP {response.status_code}: {response.text[:300]}")
     body = response.json()
@@ -348,6 +353,30 @@ async def _gather_table_evidence(
         logger.warning("Table path failed (%s) — text-path fallback", exc)
         return None
     return _group_table_rows(rows)
+
+
+def _chat_endpoint() -> tuple[str, str, str]:
+    """Resolve (url, model, api_key) for CHAT calls (draft + SQL generation).
+
+    TEMPORARY test override for M3-F2 verification — remove when the
+    OpenRouter budget resets (revert = delete the ZAI_* config and set
+    CHAT_PROVIDER back to "openrouter"): CHAT_PROVIDER="zai" routes chat to
+    the Z.ai GLM endpoint. Verified live: same OpenAI-compatible request/
+    response shape (content + usage fields present; GLM answers arrive
+    ```-fenced — _strip_code_fences already handles that; reasoning_content
+    is a separate field we ignore). Selection is EXPLICIT config — no
+    auto-detection magic (readable-first)."""
+    if settings.CHAT_PROVIDER == "zai":
+        return (
+            f"{settings.ZAI_BASE_URL.rstrip('/')}/chat/completions",
+            settings.ZAI_CHAT_MODEL,
+            settings.ZAI_API_KEY,
+        )
+    return (
+        f"{settings.OPENROUTER_BASE_URL.rstrip('/')}/chat/completions",
+        settings.CHAT_MODEL,
+        settings.OPENROUTER_API_KEY,
+    )
 
 
 def route_question(question: str) -> str:
@@ -524,13 +553,49 @@ async def _has_processed_documents() -> bool:
     return any(doc["status"] in ("ready", "partial") for doc in documents)
 
 
+def _rows_to_evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Map search-function rows to evidence items (shared shape for the RRF
+    path and the keyword-only fallback)."""
+    return [
+        {
+            "chunk_id": row["chunk_id"],
+            "document_id": row["document_id"],
+            "doc_filename": row["doc_filename"],
+            "page_number": row["page_number"],
+            "kind": row["kind"],
+            "bbox": row["bbox"],
+            "content": row["content"],
+            "score": None,
+        }
+        for row in rows[:EVIDENCE_TOP_K]
+    ]
+
+
 async def _gather_text_evidence(question: str) -> tuple[list[dict[str, Any]], int]:
     """Text path (spec 06 step 2, text branch): vector + keyword retrieval →
     RRF merge → top-8 evidence items.
 
     Returns (evidence, embedding_tokens_used)."""
-    vectors, embedding_tokens = await asyncio.to_thread(embed_chunks, [question])
-    query_embedding_text = json.dumps(vectors[0])   # pgvector's '[0.1,...]' literal
+    # QUESTION-EMBED FALLBACK (TEMPORARY — see the except block): when
+    # OpenRouter's daily budget is exhausted, degrade to keyword-only
+    # retrieval instead of failing the whole question.
+    try:
+        vectors, embedding_tokens = await asyncio.to_thread(embed_chunks, [question])
+        query_embedding_text = json.dumps(vectors[0])   # pgvector's '[0.1,...]' literal
+    except OpenRouterError as exc:
+        if exc.code != "openrouter_rate_limited":
+            raise
+        # WHY keyword-only (spec 06: "cheap and safe"): weaker than dual-path
+        # but it unblocks verification tonight; full vector+keyword resumes
+        # when the budget resets. Only rate-limit failures degrade — other
+        # failures (config errors) must surface, not hide.
+        logger.warning("Question embedding rate-limited (%s) — keyword-only retrieval fallback", exc)
+        keyword_rows = await aexecute_query(
+            "read",
+            "fn_chunks_keyword_search",
+            {"p_query": question, "p_limit": EVIDENCE_TOP_K},
+        )
+        return _rows_to_evidence(keyword_rows), 0
 
     vector_rows, keyword_rows = await asyncio.gather(
         aexecute_query(
@@ -593,8 +658,10 @@ async def _stream_chat(
     raised as plain Exceptions — ask_question converts them to an SSE error
     event.
     """
+    # Provider selection — TEMPORARY test override (see _chat_endpoint).
+    endpoint, model, api_key = _chat_endpoint()
     payload = {
-        "model": settings.CHAT_MODEL,
+        "model": model,
         "stream": True,
         "stream_options": {"include_usage": True},
         "messages": [
@@ -612,17 +679,16 @@ async def _stream_chat(
         ],
     }
     headers = {
-        "Authorization": f"Bearer {settings.OPENROUTER_API_KEY}",
+        "Authorization": f"Bearer {api_key}",
         "X-Title": "PaperTrail",
     }
-    url = f"{settings.OPENROUTER_BASE_URL.rstrip('/')}/chat/completions"
 
     usage: dict[str, Any] = {}
     # timeout=60.0 is a per-read-operation timeout — fine today; slow
     # free-tier models may need split connect/read timeouts later
     # (httpx.Timeout(connect=..., read=...)).
     async with httpx.AsyncClient(timeout=60.0) as client:
-        async with client.stream("POST", url, headers=headers, json=payload) as response:
+        async with client.stream("POST", endpoint, headers=headers, json=payload) as response:
             if response.status_code >= 400:
                 body = (await response.aread()).decode(errors="replace")
                 raise RuntimeError(f"OpenRouter chat HTTP {response.status_code}: {body[:500]}")
