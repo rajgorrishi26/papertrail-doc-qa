@@ -20,7 +20,7 @@ Ownership first: evidence gathering only considers documents owned by the curren
 
 **Text path**
 1. Vector search: top 20 chunks by cosine similarity on the question's embedding.
-2. Keyword search: top 20 by ts_rank.
+2. Keyword search: TWO-TIER (retrieval regression fix). Tier 1 — strict `websearch_to_tsquery` (ANDed) top 20 by ts_rank; if that finds NOTHING, tier 2 — relaxed OR-query over the significant lexemes (stopwords stripped, term-count boost in the rank) top 8. Same shape/provenance either way; callers never see the tier choice.
 3. Merge via Reciprocal Rank Fusion → **rerank via the reranker model (OpenRouter)** → keep top 8 chunks.
 4. Each evidence item: chunk content + doc, page, bbox, kind.
 
@@ -59,7 +59,7 @@ For each streamed claim + marker `[n]`:
 | LLM returns numbers without markers | backend attempts to attach citations by matching evidence; unmatched numbers are stripped (never shown uncited) |
 | SQL invalid after 2 repair attempts | fall back to text path; log the failure |
 | Duplicate uploads of same file | allowed; treated as separate documents |
-| Question-embed call rate-limited (429) | TEMPORARY degradation: keyword-only retrieval (keyword top-8, no RRF) instead of failing the question — full dual-path resumes when the budget resets; other embed failures still surface |
+| Question-embed call rate-limited (429) | TEMPORARY degradation: keyword-only retrieval (two-tier keyword search, top 8, no RRF) instead of failing the question — the SSE `meta` event carries `"degraded": true` so the refusal is never silent; full dual-path resumes when the budget resets; other embed failures still surface |
 | Chat provider = Z.ai (TEMPORARY test override) | `CHAT_PROVIDER=zai` routes chat calls (draft + SQL gen) to the Z.ai GLM endpoint — same OpenAI-compatible shape; embeddings unaffected |
 
 ## Metrics recorded per query

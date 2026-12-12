@@ -592,11 +592,12 @@ def _rows_to_evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-async def _gather_text_evidence(question: str) -> tuple[list[dict[str, Any]], int]:
+async def _gather_text_evidence(question: str) -> tuple[list[dict[str, Any]], int, bool]:
     """Text path (spec 06 step 2, text branch): vector + keyword retrieval →
     RRF merge → top-8 evidence items.
 
-    Returns (evidence, embedding_tokens_used)."""
+    Returns (evidence, embedding_tokens_used, degraded) — degraded=True when
+    the keyword-only fallback engaged (tester RT-FIX 4, surfaced via meta)."""
     # QUESTION-EMBED FALLBACK (TEMPORARY — see the except block): when
     # OpenRouter's daily budget is exhausted, degrade to keyword-only
     # retrieval instead of failing the whole question.
@@ -616,7 +617,7 @@ async def _gather_text_evidence(question: str) -> tuple[list[dict[str, Any]], in
             "fn_chunks_keyword_search",
             {"p_query": question, "p_limit": EVIDENCE_TOP_K},
         )
-        return _rows_to_evidence(keyword_rows), 0
+        return _rows_to_evidence(keyword_rows), 0, True
 
     vector_rows, keyword_rows = await asyncio.gather(
         aexecute_query(
@@ -765,26 +766,18 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
         )
         query_id = log_rows[0]["p_query_log_id"]
 
-        # meta carries the PLANNED route — deliberate (accepted decision):
-        # a mid-stream table→text fallback can't be announced retroactively;
-        # query_logs records the ACTUAL route in sp_queries_complete, so the
-        # ledger stays truthful even though meta is plan-only.
-        yield _sse("meta", {"query_id": query_id, "route": route})
+        # Evidence gathering happens BEFORE meta so the meta event can carry
+        # the degradation flag (tester RT-FIX 4): meta stays plan-route + now
+        # also reports degraded=True when keyword-only retrieval engaged.
+        # (Order is still contract-correct: meta precedes evidence.)
+        evidence: list[dict[str, Any]] = []
+        degraded = False
+        no_processed_docs = not await _has_processed_documents()
 
-        if not await _has_processed_documents():
-            # Spec 06 edge case: nothing processed → immediate refusal,
-            # NO LLM call (wasted evidence retrieval + a wrong refusal
-            # message would both follow from skipping this check).
-            refused = True
-            yield _sse("evidence", [])
-            yield _sse("delta", {"text": NO_DOCUMENTS_MESSAGE})
-            answer_parts.append(NO_DOCUMENTS_MESSAGE)
-            yield _sse("citations", [])
-        else:
+        if not no_processed_docs:
             # Route dispatch (spec 06 steps 1-2). `route` may be REASSIGNED
             # to "text" when the table path falls back — the actual route
             # lands in query_logs via sp_queries_complete.
-            evidence: list[dict[str, Any]] = []
             if route in ("table", "both"):
                 sql_usage: dict[str, int] = {}
                 table_evidence = await _gather_table_evidence(question, sql_usage)
@@ -800,12 +793,30 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
                     evidence.extend(table_evidence)
 
             if route in ("text", "both"):
-                text_evidence, embedding_tokens = await _gather_text_evidence(question)
+                text_evidence, embedding_tokens, degraded = await _gather_text_evidence(question)
                 tokens_in += embedding_tokens
                 # "both" = one numbered list, table blocks first (spec 06
                 # step 4 merge); the text list stays capped at top 8.
                 evidence.extend(text_evidence)
+        # `degraded` from the gather: keyword-only fallback engaged (RT-FIX 4).
 
+        # meta carries the PLANNED route — deliberate (accepted decision):
+        # a mid-stream table→text fallback can't be announced retroactively;
+        # query_logs records the ACTUAL route in sp_queries_complete, so the
+        # ledger stays truthful even though meta is plan-only. `degraded`
+        # (RT-FIX 4) tells the client keyword-only retrieval engaged.
+        yield _sse("meta", {"query_id": query_id, "route": route, "degraded": degraded})
+
+        if no_processed_docs:
+            # Spec 06 edge case: nothing processed → immediate refusal,
+            # NO LLM call (wasted evidence retrieval + a wrong refusal
+            # message would both follow from skipping this check).
+            refused = True
+            yield _sse("evidence", [])
+            yield _sse("delta", {"text": NO_DOCUMENTS_MESSAGE})
+            answer_parts.append(NO_DOCUMENTS_MESSAGE)
+            yield _sse("citations", [])
+        else:
             # Evidence event carries PROVENANCE only — full content stays in
             # the prompt (the UI shows "looking at…" cards, not walls of text).
             # .get: table-route items have no chunk_id (they cite tables).
