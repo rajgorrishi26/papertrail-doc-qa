@@ -463,6 +463,82 @@ AS $$
 $$;
 
 -- ----------------------------------------------------------------------------
+-- Budget circuit breaker (M3-F2.6, spec 05 rate-limit rules): ONE daily-cap
+-- 429 pauses the WHOLE document instead of burning a doomed retry per page.
+--   * THIS unit (mid-embed when the breaker tripped) → back to 'pending'
+--     with the 429 recorded (NFR2: the error stays visible per-unit, nothing
+--     dropped); the resume wake picks it up as-is.
+--   * Remaining pending units stay pending (no wasted dispatch).
+--   * The card → 'rate_limited': a PAUSE, never an error-red — done units
+--     are untouched and finalize still completes the document later.
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE PROCEDURE sp_ingestion_circuit_break(
+    p_document_id bigint,
+    p_version_no  integer,
+    p_page_number integer,
+    p_message     text
+)
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    UPDATE ingestion_units
+       SET status      = 'pending',
+           error       = left(p_message, 2000),
+           started_at  = NULL,
+           finished_at = NULL
+     WHERE document_id = p_document_id
+       AND version_no  = p_version_no
+       AND unit_type   = 'page'
+       AND unit_key    = p_page_number
+       AND deleted_at IS NULL;
+
+    UPDATE documents
+       SET status = 'rate_limited'
+     WHERE document_id = p_document_id
+       AND deleted_at IS NULL;
+END;
+$$;
+
+-- Status probe for the page-job circuit check: sibling jobs of a paused
+-- document must no-op WITHOUT claiming (their pages stay pending, no waste).
+CREATE OR REPLACE FUNCTION fn_ingestion_document_status(p_document_id bigint)
+RETURNS TABLE (
+    document_id bigint,
+    status      text
+)
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT d.document_id, d.status
+      FROM documents d
+     WHERE d.document_id = p_document_id
+       AND d.deleted_at IS NULL;
+$$;
+
+-- Auto-resume wake (M3-F2.6): the pending units of PAUSED documents. The
+-- resume task flips each affected card back to 'processing' and re-dispatches
+-- these jobs; if the budget is still exhausted, the breaker re-pauses —
+-- a self-healing loop bounded by the wake cadence (15 min).
+CREATE OR REPLACE FUNCTION fn_ingestion_rate_limited_units()
+RETURNS TABLE (
+    document_id bigint,
+    version_no  integer,
+    unit_key    integer
+)
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT iu.document_id, iu.version_no, iu.unit_key
+      FROM ingestion_units iu
+      JOIN documents d ON d.document_id = iu.document_id
+     WHERE d.status = 'rate_limited'
+       AND d.deleted_at IS NULL
+       AND iu.status = 'pending'
+       AND iu.deleted_at IS NULL
+     ORDER BY iu.document_id, iu.unit_key;
+$$;
+
+-- ----------------------------------------------------------------------------
 -- Terminal-state rollup (spec 05 step 8): only acts when EVERY page unit of
 -- this document version is terminal. all done → 'ready'; any failed →
 -- 'partial' (or 'failed' if NOTHING succeeded). Safe to call after every

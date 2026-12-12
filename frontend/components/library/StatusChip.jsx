@@ -8,6 +8,9 @@ const STATUS_LABELS = {
   failed: "Failed",
   queued: "Queued",
   processing: "Processing",   // gains "x/y" while total pages are known
+  // A PAUSE, not an error (never red) — the budget circuit breaker pauses
+  // the document; the 15-min resume wake completes it automatically.
+  rate_limited: "Rate limited (auto-resumes)",
 };
 
 export default function StatusChip({ document: doc }) {

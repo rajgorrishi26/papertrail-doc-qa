@@ -50,6 +50,18 @@ class OpenRouterError(Exception):
         self.retryable = retryable
 
 
+class RateLimitDaily(OpenRouterError):
+    """Daily-cap exhaustion (M3-F2.6 circuit breaker): X-RateLimit-Remaining
+    = 0 — no amount of retrying succeeds until the budget window resets, so
+    this is NOT retryable. Carries the provider's reset timestamp for the
+    UI/log pause message. The worker's breaker catches this type and pauses
+    the whole document instead of burning one doomed retry per page."""
+
+    def __init__(self, message: str, reset_at: str | None) -> None:
+        super().__init__(code="rate_limit_daily", message=message, retryable=False)
+        self.reset_at = reset_at
+
+
 def _pace() -> None:
     """Sleep until the minimum interval since the last request has passed."""
     global _last_request_at
@@ -87,6 +99,21 @@ def _request_embeddings(texts: list[str]) -> dict[str, Any]:
         ) from exc
 
     if response.status_code == 429:
+        # Budget-aware classification (M3-F2.6): the headers tell a per-minute
+        # BURST (remaining > 0 → transient, backoff+retry) from a DAILY-CAP
+        # exhaustion (remaining = 0 → retrying is futile until reset — the
+        # worker's circuit breaker pauses the document on this type).
+        remaining_header = response.headers.get("x-ratelimit-remaining")
+        reset_header = response.headers.get("x-ratelimit-reset")
+        try:
+            remaining = int(remaining_header) if remaining_header is not None else None
+        except ValueError:
+            remaining = None   # unparseable header → treat as burst (retry), not a hard pause
+        if remaining == 0:
+            raise RateLimitDaily(
+                f"OpenRouter daily rate limit exhausted (resets at {reset_header or 'unknown'}).",
+                reset_header,
+            )
         raise OpenRouterError(
             "openrouter_rate_limited",
             "OpenRouter returned 429 (rate limited).",

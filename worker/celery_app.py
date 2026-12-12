@@ -23,7 +23,10 @@ celery_app = Celery(
     broker=settings.REDIS_URL,
     # Task results are written to Postgres by the tasks themselves —
     # the DB is the source of truth, not Celery's result backend.
-    include=["worker.tasks.process_page"],
+    include=[
+        "worker.tasks.process_page",
+        "worker.tasks.resume_rate_limited",
+    ],
 )
 
 # Conservative defaults; tuning notes live in spec 05 (rate limits / backoff).
@@ -35,6 +38,14 @@ celery_app.conf.update(
     # first real run). Serial processing trades speed for stability — pages are
     # queued anyway, so throughput loss is minor.
     worker_concurrency=1,
+    # Budget circuit breaker auto-resume (M3-F2.6): wake every 15 min and
+    # re-dispatch paused documents' pending units (see resume_rate_limited).
+    beat_schedule={
+        "resume-rate-limited": {
+            "task": "worker.tasks.resume_rate_limited.resume_rate_limited",
+            "schedule": 900.0,   # seconds — bounds resume latency, can't hammer
+        },
+    },
 )
 
 

@@ -84,12 +84,14 @@ services:
         condition: service_healthy
 
   # --- The background worker. SAME image as backend, different command. ---
+  # --beat embeds the periodic scheduler in this single worker process —
+  # it drives the circuit-breaker auto-resume wake (M3-F2.6, every 15 min).
   worker:
     build:
       context: .
       dockerfile: backend/Dockerfile
     restart: unless-stopped
-    command: celery -A worker.celery_app worker --loglevel=info
+    command: celery -A worker.celery_app worker --loglevel=info --beat
     env_file: .env
     volumes:
       - ./storage:/app/storage

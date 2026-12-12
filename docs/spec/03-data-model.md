@@ -24,7 +24,7 @@ Extension: `CREATE EXTENSION IF NOT EXISTS vector;`
 | storage_path | text | PDF file of the current version |
 | file_hash | text | SHA-256 of current version's bytes (mirrors latest document_versions row) |
 | source | text | `edgar` / `pubtabnet` / `docvqa` / `other` |
-| status | text | `queued` `processing` `ready` `partial` `failed` |
+| status | text | `queued` `processing` `ready` `partial` `failed` `rate_limited` (budget circuit breaker — a PAUSE: pending units resume via the 15-min auto-resume wake; never treated as an error) |
 | total_pages | int | detected after open |
 | current_version | int | latest applied version number, starts at 1; increments on update |
 | tokens_used | int | cumulative LLM tokens (per-run details live in query_logs) |

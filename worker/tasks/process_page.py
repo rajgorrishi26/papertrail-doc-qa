@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from app.db.gateway import execute_query
-from app.services.embedding_service import OpenRouterError, embed_chunks
+from app.services.embedding_service import OpenRouterError, RateLimitDaily, embed_chunks
 from worker.celery_app import celery_app
 from worker.tasks.docling_engine import get_converter
 from worker.tasks.quality_gate import (
@@ -424,6 +424,18 @@ def process_page(self, document_id: int, version_no: int, page_number: int) -> s
         document_id, version_no, page_number, getattr(self.request, "retries", 0) + 1,
     )
 
+    # Budget circuit breaker (M3-F2.6): sibling jobs of a PAUSED document
+    # no-op immediately WITHOUT claiming — their pages stay 'pending', so
+    # nothing is wasted and the resume wake re-dispatches them later.
+    status_rows = execute_query(
+        "read",
+        "fn_ingestion_document_status",
+        {"p_document_id": document_id},
+    )
+    if status_rows and status_rows[0]["status"] == "rate_limited":
+        logger.info("Page job skipped doc=%s page=%s (circuit open — rate limited)", document_id, page_number)
+        return "already_rate_limited"
+
     # 1) Atomic claim: flips pending→processing (+attempts, started_at) ONLY
     #    if claimable. A re-delivered job whose unit is already 'processing'
     #    or terminal exits here without touching anything.
@@ -537,6 +549,33 @@ def process_page(self, document_id: int, version_no: int, page_number: int) -> s
             f" doc={final_status}" if final_status else "",
         )
         return "done"
+
+    except RateLimitDaily as exc:
+        # Budget circuit breaker (M3-F2.6) — catches BEFORE the generic
+        # failure handler. WHY pause instead of the doomed retry loop: the
+        # live incident burned 7 pages of 429 retries when ONE daily-cap 429
+        # (remaining = 0) meant nothing could succeed until reset. The
+        # breaker pauses the WHOLE document (card = 'rate_limited', a PAUSE
+        # never error-red): this unit → pending with the 429 recorded (NFR2:
+        # nothing dropped), remaining pending units stay pending (no wasted
+        # dispatch), done units untouched. A clean RETURN (not a raise) keeps
+        # the celery logs readable — the abort effect for sibling runs comes
+        # from the status flag + the circuit check at this task's start.
+        logger.warning("Daily rate limit — pausing document %s: %s", document_id, exc)
+        # The reset timestamp rides in the MESSAGE (recorded on the unit's
+        # error text) so the Details panel shows when it resumes — the list
+        # payload and spec 04 stay untouched (lead decision).
+        execute_query(
+            "write",
+            "sp_ingestion_circuit_break",
+            {
+                "p_document_id": document_id,
+                "p_version_no": version_no,
+                "p_page_number": page_number,
+                "p_message": f"429 daily cap — auto-resumes at {exc.reset_at or 'unknown'} ({exc})",
+            },
+        )
+        return "rate_limited_paused"
 
     except Exception as exc:  # noqa: BLE001 — every failure must hit the checkpoint
         retryable = _is_retryable(exc)

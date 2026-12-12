@@ -40,6 +40,9 @@ body {
 .st.partial::before { background: #c7a44a; }
 .st.failed::before { background: #c75a5a; }
 .st.queued::before { background: #6e7681; }
+/* rate_limited = a PAUSE, never an error (budget breaker M3-F2.6): muted
+   amber-gray — distinct from partial's amber and from failed's red. */
+.st.rate_limited::before { background: #a08c50; }
 
 /* Hairline buttons (mockup .btn) — quiet, no fills brighter than #1b1f24.
    VISUAL-QA HARD INVARIANT (spec 09): no overlapping elements anywhere; text

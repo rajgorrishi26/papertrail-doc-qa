@@ -60,6 +60,7 @@ For each streamed claim + marker `[n]`:
 | SQL invalid after 2 repair attempts | fall back to text path; log the failure |
 | Duplicate uploads of same file | allowed; treated as separate documents |
 | Question-embed call rate-limited (429) | TEMPORARY degradation: keyword-only retrieval (two-tier keyword search, top 8, no RRF) instead of failing the question — the SSE `meta` event carries `"degraded": true` so the refusal is never silent; full dual-path resumes when the budget resets; other embed failures still surface |
+| Ingestion embed 429 with `X-RateLimit-Remaining: 0` (daily cap) | budget circuit breaker: document pauses (`status = 'rate_limited'`, pending units kept), celery-beat wakes every 15 min and auto-resumes; manual Retry is the immediate kick |
 | Chat provider = Z.ai (TEMPORARY test override) | `CHAT_PROVIDER=zai` routes chat calls (draft + SQL gen) to the Z.ai GLM endpoint — same OpenAI-compatible shape; embeddings unaffected |
 
 ## Metrics recorded per query
