@@ -15,7 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.responses import error
-from app.api.routes import documents, health
+from app.api.routes import documents, health, queries
 from app.core.config import settings
 from app.core.errors import AppError
 from app.db.pool import close_pool, init_pool
@@ -40,6 +40,7 @@ app = FastAPI(
 
 app.include_router(health.router)
 app.include_router(documents.router)
+app.include_router(queries.router)
 
 # ---------------------------------------------------------------------------
 # Global exception handlers (spec 04 "Response envelope").
