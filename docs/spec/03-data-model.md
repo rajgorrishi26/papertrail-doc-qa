@@ -145,7 +145,7 @@ Extension: `CREATE EXTENSION IF NOT EXISTS vector;`
 | Column | Type | Notes |
 |---|---|---|
 | query_log_id | bigint identity PK | |
-| owner_id | bigint FK → users (role-prefixed) | who asked this question |
+| owner_id | bigint FK → users (role-prefixed), nullable during M1 pre-auth interim (V5) | who asked this question |
 | question | text | |
 | route | text | `table` `text` `both` `refused` |
 | answer | text | final answer text |
