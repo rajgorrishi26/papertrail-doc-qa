@@ -130,6 +130,22 @@ SQL_FEW_SHOTS = [
     },
     {
         "role": "user",
+        "content": "Which product line generated the highest revenue in FY2025?",
+    },
+    {
+        "role": "assistant",
+        "content": (
+            "SELECT column_name, value_text, value_numeric, table_id, table_title, "
+            "document_id, doc_filename, page_number, row_index, col_index "
+            "FROM vw_qa_cells "
+            "WHERE table_title ILIKE '%product%' "
+            "AND (row_index = 0 OR (row_index > 0 AND column_name ILIKE '%revenue%')) "
+            "ORDER BY table_id, row_index, col_index "
+            "LIMIT 200"
+        ),
+    },
+    {
+        "role": "user",
         "content": "What is the total of all values for 2022?",
     },
     {
