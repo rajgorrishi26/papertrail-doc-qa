@@ -105,16 +105,16 @@ async def create_document(
     file_bytes: bytes,
     filename: str,
     source: str | None,
-    owner_id: int,
+    user: dict[str, Any],
 ) -> dict[str, Any]:
     """Run the full upload pipeline; return the 202 response body.
 
     The duplicate check runs BEFORE any write (spec 04: "before any
     processing"), and page counting runs before the file is saved so a
     corrupt-but-magic-matching file leaves no orphan file on disk.
-    The duplicate guard is deliberately GLOBAL (any owner's stored version
-    blocks a re-upload — spec 03 "Rules"): identical content is identical
-    content, regardless of who uploaded it first.
+    The duplicate guard is OWNER-SCOPED (M1A review SF6): the check matches
+    the caller (admins see all owners' hashes) — two users may legitimately
+    hold identical content.
     """
     validate_upload(file_bytes, filename)
 
@@ -152,7 +152,7 @@ async def create_document(
             "write",
             "sp_documents_create",
             {
-                "p_owner_id": owner_id,
+                "p_owner_id": user["user_id"],
                 "p_filename": filename,
                 "p_storage_path": storage_path,
                 "p_file_hash": file_hash,

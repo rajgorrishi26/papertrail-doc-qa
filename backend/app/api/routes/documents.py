@@ -47,7 +47,7 @@ async def upload_document(
         file_bytes=file_bytes,
         filename=file.filename or "",
         source=source,
-        owner_id=user["user_id"],
+        user=user,
     )
     return ok("document_uploaded", result, status_code=202)
 
