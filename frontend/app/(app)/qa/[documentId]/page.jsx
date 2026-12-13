@@ -25,6 +25,10 @@ export default function QaWorkspacePage() {
   const documentId = params?.documentId ? parseInt(params.documentId, 10) : null;
 
   const { messages, streaming, ask, stop } = useQueryStream();
+  // SCOPE TOGGLE (the "do B" decision): null = the whole library; the open
+  // document's id = scoped answers. Defaults to SCOPED (the opened document)
+  // per the user decision — the toggle flips it back to library-wide.
+  const [scopedToDocument, setScopedToDocument] = useState(documentId != null);
   const [highlight, setHighlight] = useState(null);
   const [detail, setDetail] = useState(null);
 
@@ -84,6 +88,8 @@ export default function QaWorkspacePage() {
           messages={messages}
           streaming={streaming}
           degraded={messages.some((turn) => turn.degraded)}
+          scopeDocumentId={scopedToDocument ? documentId : null}
+          onScopeChange={setScopedToDocument}
           onAsk={ask}
           onStop={stop}
           onCite={handleCite}

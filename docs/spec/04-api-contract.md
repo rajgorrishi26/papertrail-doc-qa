@@ -79,12 +79,12 @@ All responses JSON unless noted. Errors: see envelope above (`status:"error"` + 
 ## Queries
 
 ### POST /queries — ask (SSE stream)
-- Request: `{ "question": "..." }`
+- Request: `{ "question": "..." }` — optional `"document_id"` (the "do B" decision): present → retrieval + the SQL-generation hint scope to THAT document; absent/null → the whole library (the eval runner's default).
 - Response: `text/event-stream`. Event sequence:
-  1. `event: meta` → `{ "query_id": "...", "route": "table"|"text"|"both" }`
+  1. `event: meta` → `{ "query_id": "...", "route": "table"|"text"|"both", "degraded": bool, "scoped_to": document_id|null }` — `degraded` = keyword-only retrieval engaged; `scoped_to` echoes the ask's scope.
   2. `event: evidence` → array of evidence items with provenance (id, doc, page, table?) — sent before generation so the UI can show "looking at…" state.
   3. `event: delta` → `{ "text": "..." }` repeated (answer tokens, with inline citation markers like `[1]`).
-  4. `event: citations` → final citation list with `verified` flags and bbox regions (post-verification).
+  4. `event: citations` → final citation list with `verified` flags, `marker` (the `[n]` the model wrote) and bbox regions (post-verification).
   5. `event: done` → `{ "refused": false, "tokens_in": 0, "tokens_out": 0, "latency_ms": 0, "query_id": 42 }` — `query_id` is the stored log id (additive field); `null` only when a pre-meta failure prevented logging.
 - Refusal case: `meta` → `evidence` → `delta` with the refusal text → `done` with `"refused": true`.
 
