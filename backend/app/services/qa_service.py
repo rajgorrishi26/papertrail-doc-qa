@@ -211,10 +211,12 @@ async def _generate_sql(question: str, usage_out: dict[str, int], repair_error: 
         "stream": False,
         # max_tokens must cover the REASONING budget: glm-5.3-flash ALWAYS
         # thinks (Z.ai: thinking cannot be disabled) and its thinking depth is
-        # NONDETERMINISTIC — the live failure burned the whole 1500-token
-        # budget on thinking and returned empty content. 3000 gives thinking
-        # plus the answer room on every observed call.
-        "max_tokens": 3000,
+        # NONDETERMINISTIC — staged raises (1500 → 3000 → 8000) each ended
+        # empty-content refusals in the M7 eval (q4/q7 refused at 3000 with
+        # GLM's deep thinking; eval_runner.py + tests/reports/m7_eval_results
+        # .json are the evidence). 8000 gives thinking + the answer room on
+        # EVERY observed call.
+        "max_tokens": 8000,
         "messages": [
             {"role": "system", "content": SQL_SYSTEM_PROMPT},
             *SQL_FEW_SHOTS,
@@ -430,15 +432,21 @@ def route_question(question: str) -> str:
         return any(re.search(rf"\b{re.escape(word)}\b", normalized) for word in words)
 
     # Numeric intent (spec 06): metric words, question forms, comparisons,
-    # aggregations → exact table lookups. Explicit table references ("table",
-    # "according to the table") count too — the user is TELLING us where the
-    # answer lives (router-tune after live q12 routed to text).
+    # aggregations, and DATA-IN-TABLES nouns ("customer", "product",
+    # "segment", "highest"…) → exact table lookups — the M7 eval showed
+    # entity/segment questions ("Which key customers are listed for
+    # DataBridge?") routing to text when only metric words signaled. Explicit
+    # table references ("table", "according to the table") count too — the
+    # user is TELLING us where the answer lives (router-tune after live q12
+    # routed to text). Word-boundary matching as implemented.
     table_intent = _mentions((
         "revenue", "spend", "spent", "cost", "expense", "profit", "income",
         "margin", "growth", "count", "total", "sum", "average", "mean",
         "assets", "liabilities", "debt", "sales", "cash", "ebitda",
         "how much", "how many", "compare", "compared", "vs", "versus",
         "difference", "table", "according to the table",
+        "customer", "customers", "product line", "product", "segment",
+        "listed", "share of", "highest", "lowest",
     ))
     # Narrative intent (spec 06): describe/summarize-style questions.
     text_intent = _mentions((
