@@ -10,6 +10,55 @@ and unanswerable questions get an honest refusal instead of an invention.
 
 ---
 
+## How this was built — the process
+
+This project was built **spec-first**: ten specification files were written,
+reviewed, and locked *before any code existed*. Every feature since then is an
+implementation of a spec section — and every change starts in the spec, not
+in the code.
+
+### The pipeline that built it
+
+Every feature passed through four gates, in order:
+
+1. **Coder** — writes the feature (small files, "WHY" comments on every
+   non-obvious decision, no cleverness)
+2. **Reviewer** — a separate agent audits the diff against the spec
+   (blockers must be fixed before anything lands)
+3. **Builder** — the real gate: Docker builds, migrations apply, live calls
+4. **The owner** — the final visual and behavioral pass on real documents
+   (the product owner tested on their own 65-page financial filing)
+
+### Real incidents → written rules
+
+Every failure during development was caught by this pipeline, root-caused,
+fixed, and turned into a documented rule so it can never silently repeat:
+
+| Incident (live) | Rule it produced |
+|---|---|
+| Two Postgres services fought over port 5432 | The stack runs on 5433, documented everywhere |
+| `transformers` 5.x broke Docling's image processor | Pinned `transformers>=4.46,<5` in requirements |
+| A float column mismatch made procedure calls fail silently | All float params are `double precision` — a written convention |
+| Parallel OCR children exhausted RAM (OOM-killed) | `worker_concurrency=1` — serial processing, queued anyway |
+| Generated SQL could touch anything | A NOLOGIN read-only role + a 5s timeout + a shape guard |
+| The daily-cap 429 burned retries page after page | The circuit breaker: pause the document, zero waste (the owner's directive) |
+| Register 409'd on an EMPTY users table | A boolean row was read as truthy — read the VALUE, not the row |
+| The viewer crashed on a large PDF | pdf.js detaches transferred buffers — serve a local Blob URL instead |
+| An expired token raced the session check and erased fresh tokens | The session check joins the single-flight silent refresh |
+
+### The owner's design decisions (shaping the product)
+
+* **Honest refusals over invention** — if the evidence is insufficient, say
+  so; never fabricate
+* **No auto-retry** — a rate-limited document pauses for a human decision,
+  it never silently burns quota
+* **Preserve the request budget** — batching, pacing, and degradation keep
+  the free tier usable; the owner's manual testing always comes first
+* **Readable first, clever never** — if a line needs decoding, it's wrong
+* **Everything is auditable** — soft delete only; history is never rewritten
+
+---
+
 ## Stack
 
 | Layer | Choice | Why |
