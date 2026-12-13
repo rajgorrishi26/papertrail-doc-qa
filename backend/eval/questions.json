@@ -15,6 +15,6 @@
     { "question": "What was the professional services revenue in FY2025?", "expected_answer": "9.5", "kind": "table" },
     { "question": "Who is the CEO of the company?", "expected_answer": "Maria Santos", "kind": "text" },
     { "question": "What was the revenue of the Mars office in FY2025?", "expected_answer": "REFUSE", "kind": "trap" },
-    { "question": "What was the dividend per share in FY2025?", "expected_answer": "REFUSE", "kind": "trap" }
+    { "question": "What was the company's carbon footprint in FY2025?", "expected_answer": "REFUSE", "kind": "trap" }
   ]
 }
