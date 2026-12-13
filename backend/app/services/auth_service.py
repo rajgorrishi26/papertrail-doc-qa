@@ -81,7 +81,11 @@ async def register(email: str, password: str, full_name: str | None) -> dict[str
     if len(password or "") < 8:
         raise AppError("weak_password", "The password must be at least 8 characters.", 400)
 
-    if await aexecute_query("read", "fn_auth_email_exists", {"p_email": email}):
+    email_rows = await aexecute_query("read", "fn_auth_email_exists", {"p_email": email})
+    # The function returns ONE row whose value is the boolean — a `false`
+    # row is truthy as a list, so read the VALUE (live miss: register always
+    # 409'd on an empty users table).
+    if email_rows and email_rows[0]["fn_auth_email_exists"]:
         raise AppError("duplicate_email", "An account with this email already exists.", 409)
 
     # FIRST-USER-ADMIN bootstrap: an empty user table makes this registrant
