@@ -25,8 +25,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
-import { useEffect, useRef, useState } from "react";
-import { Document, Page, pdfjs } from "react-pdf";
 import { API_BASE_URL } from "../../lib/api";
 import { getAccessToken } from "../../lib/auth";
 
