@@ -177,6 +177,19 @@ Extension: `CREATE EXTENSION IF NOT EXISTS vector;`
 | unanswerable | bool | true for traps |
 | created_at / updated_at / deleted_at | timestamptz | mandatory trio |
 
+## eval_runs (M6 — the evaluation harness's point-in-time snapshots)
+| Column | Type | Notes |
+|---|---|---|
+| eval_run_id | bigint identity PK | |
+| question | text | the suite question that was asked |
+| expected_answer | text | ground truth the harness grades against |
+| actual_answer | text NULL | what the system answered (NULL = failed run) |
+| route | text NULL | table / text / both / refused |
+| tokens_in / tokens_out | int NULL | per-run ledger |
+| latency_ms | int NULL | |
+| match_score | real NULL | 0–1 graded match (M6 badge: ≥0.8 green / ≥0.5 amber / else red) |
+| created_at / updated_at / deleted_at | timestamptz | mandatory trio; soft delete |
+
 ## eval_results
 | Column | Type | Notes |
 |---|---|---|

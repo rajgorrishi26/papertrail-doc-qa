@@ -566,15 +566,25 @@ def _build_citation_records(
     there is no document to attach a citation to (M3-F3 strips their text).
     """
     evidence_by_number = {index: item for index, item in enumerate(evidence, start=1)}
+    evidence_count = len(evidence)
     records: list[dict[str, Any]] = []
     position = 0
     for match in _CITATION_RE.finditer(answer):
-        claim = answer[position:match.end()].strip()
+        # NIT 3: the claim segment is cut from the RAW answer (before the
+        # dangling-marker strip) — strip it here too so citation rows are as
+        # clean as the persisted answer.
+        claim = _strip_unmapped_markers(answer[position:match.end()], evidence_count).strip()
         position = match.end()
-        item = evidence_by_number.get(int(match.group(1)))
+        marker = int(match.group(1))
+        item = evidence_by_number.get(marker)
         if item is None:
             continue
         records.append({
+            # CARRY the marker (review SF1): the UI resolves chips by marker —
+            # occurrence-order indices misalign when markers are non-contiguous
+            # (e.g. "[1] [4]" → records at indices 0-1; chip [4] must find ITS
+            # record, not index 3).
+            "marker": marker,
             "claim": claim,
             "document_id": item["document_id"],
             "page_number": item["page_number"],
@@ -583,6 +593,23 @@ def _build_citation_records(
             "verified": _verify_claim(claim, item["content"]),
         })
     return records
+
+
+def _strip_unmapped_markers(answer: str, evidence_count: int) -> str:
+    """M3-F3 (partial, code-only scope): strip DANGLING [n] markers — markers
+    with no matching evidence item — from the PERSISTED answer. A citation
+    that verifies against nothing must not decorate the log (spec 09's M3-F3
+    line: "verification pass drops/repairs unverifiable claims"; the deep
+    semantic verification stays out of this package's scope).
+
+    Valid markers STAY: each citations row's claim text includes its marker,
+    and stripping it would desync the stored claim from its citation row.
+    (The STREAMED text can't be rewritten retroactively — the SSE deltas are
+    already out; full pre-stream parity lands with M3-F3's verifier.)"""
+    def _keep(match: Any) -> str:
+        return match.group(0) if 1 <= int(match.group(1)) <= evidence_count else ""
+
+    return _CITATION_RE.sub(_keep, answer)
 
 
 async def _has_processed_documents() -> bool:
@@ -781,6 +808,10 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
     route = route_question(question)
     query_id = None
     answer_parts: list[str] = []
+    # The answer persisted to query_logs — set by the non-refused draft path
+    # AFTER dangling markers are stripped (M3-F3 partial); every other path
+    # falls back to the streamed parts joined (they carry no citations).
+    persisted_answer: str | None = None
     tokens_in = 0
     tokens_out = 0
     refused = False
@@ -889,9 +920,13 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
                 else:
 
                     # Citations: parse [n] markers, BASIC-verify, persist,
-                    # emit (M3-F1 scope — full semantic verification and
-                    # pre-stream claim dropping are M3-F3).
-                    citations = _build_citation_records("".join(answer_parts), evidence)
+                    # emit. The PERSISTED answer strips dangling [n] markers
+                    # (M3-F3 partial — see _strip_unmapped_markers); the
+                    # streamed text stays as delivered (deltas are already
+                    # out). Deep semantic verification remains M3-F3 scope.
+                    full_answer = "".join(answer_parts)
+                    citations = _build_citation_records(full_answer, evidence)
+                    persisted_answer = _strip_unmapped_markers(full_answer, len(evidence))
                     if citations:
                         await aexecute_query(
                             "write",
@@ -899,10 +934,12 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
                             {"p_query_log_id": query_id, "p_citations": json.dumps(citations)},
                         )
                     yield _sse("citations", [
-                        # table_id is the ONLY provenance for table-route
-                        # chips (tables have no bbox) — M5 needs it.
+                        # marker carried through (review SF1): the UI resolves
+                        # chips by MARKER, not by occurrence index. table_id
+                        # is the ONLY provenance for table-route chips
+                        # (tables have no bbox) — M5 needs it.
                         {key: record[key] for key in
-                         ("document_id", "page_number", "table_id", "bbox", "verified")}
+                         ("marker", "document_id", "page_number", "table_id", "bbox", "verified")}
                         for record in citations
                     ])
 
@@ -922,7 +959,7 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
             "sp_queries_complete",
             {
                 "p_query_log_id": query_id,
-                "p_answer": "".join(answer_parts),
+                "p_answer": persisted_answer if persisted_answer is not None else "".join(answer_parts),
                 "p_refused": refused,
                 "p_tokens_in": tokens_in,
                 "p_tokens_out": tokens_out,

@@ -43,8 +43,9 @@ function NavIcon({ name }) {
 const NAV_ITEMS = [
   { label: "Documents", href: "/", icon: "documents", enabled: true },
   { label: "Q&A", href: "/qa", icon: "qa", enabled: false, milestone: "the full Q&A phase" },
-  { label: "Stats", href: "/stats", icon: "stats", enabled: false, milestone: "M6" },
-  { label: "Eval", href: "/eval", icon: "eval", enabled: false, milestone: "M6" },
+  // M6: the Stats + Eval screens are LIVE — first-class links now.
+  { label: "Stats", href: "/stats", icon: "stats", enabled: true },
+  { label: "Eval", href: "/eval", icon: "eval", enabled: true },
 ];
 
 export const metadata = {

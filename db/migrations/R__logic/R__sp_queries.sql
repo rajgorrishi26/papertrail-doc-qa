@@ -61,10 +61,12 @@ $$;
 -- must stay visible in the log, not vanish. bbox arrives as {x,y,w,h} or
 -- null; jsonb_strip_nulls turns JSON null into SQL NULL (same rule as
 -- sp_ingestion_store_page). table_id is NULL for chunk citations and set
--- for table-route citations (M3-F2).
+-- for table-route citations (M3-F2). marker: the [n] the model wrote —
+-- persisted (V8) because the UI resolves chips by MARKER (occurrence
+-- indices misalign on non-contiguous markers); NULL on pre-V8 rows.
 CREATE OR REPLACE PROCEDURE sp_queries_store_citations(
     p_query_log_id bigint,
-    p_citations    text    -- JSON: [{"claim","document_id","page_number","table_id","bbox","verified"}]
+    p_citations    text    -- JSON: [{"marker","claim","document_id","page_number","table_id","bbox","verified"}]
 )
 LANGUAGE plpgsql
 AS $$
@@ -73,9 +75,10 @@ DECLARE
 BEGIN
     FOR item IN SELECT * FROM jsonb_array_elements(jsonb_strip_nulls(p_citations::jsonb))
     LOOP
-        INSERT INTO citations (query_log_id, claim, document_id, page_number,
+        INSERT INTO citations (query_log_id, marker, claim, document_id, page_number,
                                table_id, bbox, verified)
         VALUES (p_query_log_id,
+                (item->>'marker')::int,
                 item->>'claim',
                 (item->>'document_id')::bigint,
                 (item->>'page_number')::int,

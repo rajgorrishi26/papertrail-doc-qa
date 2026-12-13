@@ -5,6 +5,43 @@
 
 import { parseCitations } from "../../lib/citations";
 
+// Citation chip with the VERIFIED state (M3-F3 partial — spec 09's line:
+// "verification pass drops/repairs unverifiable claims"; the deep semantic
+// verifier stays out of scope): green ✓ tint when verified, amber ⚠-style
+// tint when not (icons are stroke SVGs — no emoji, v3 rule).
+function CitationChip({ n, verified, onClick }) {
+  const state = verified === undefined ? "unknown" : verified ? "verified" : "unverified";
+  const classes =
+    state === "verified"
+      ? "cite cite-verified"
+      : state === "unverified"
+        ? "cite cite-unverified"
+        : "cite";
+  const tooltip =
+    state === "verified"
+      ? "Verified against the cited source"
+      : state === "unverified"
+        ? "Could not be verified against the cited source"
+        : "Show the cited source in the viewer";
+  return (
+    <button type="button" className={classes} title={tooltip} onClick={onClick}>
+      {state === "verified" && (
+        <svg viewBox="0 0 24 24" className="icon" style={{ width: 12, height: 12 }} aria-hidden="true">
+          <path d="M20 6 9 17l-5-5" />
+        </svg>
+      )}
+      {state === "unverified" && (
+        <svg viewBox="0 0 24 24" className="icon" style={{ width: 12, height: 12 }} aria-hidden="true">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M12 8v4" />
+          <path d="M12 16h.01" />
+        </svg>
+      )}
+      [{n}]
+    </button>
+  );
+}
+
 export default function MessageBubble({ turn, onCite }) {
   if (turn.role === "user") {
     // Amber-tinted, right-aligned (polish pass) — the user's own words.
@@ -38,20 +75,22 @@ export default function MessageBubble({ turn, onCite }) {
       </p>
 
       {/* Refusals render as plain honest text with NO citation chips.
-          NOTE (deferred, review NIT 6): citations' verified flags are not
-          rendered yet — that lands with M3-F3's verification polish. */}
+          The citation chips below carry the VERIFIED state from the SSE
+          citations event (M3-F3 partial — the deep semantic verifier is out
+          of scope; see CitationChip above). */}
       {!isRefusal && turn.text
         ? parseCitations(turn.text).map((segment, index) =>
             segment.type === "cite" ? (
-              <button
+              <CitationChip
                 key={index}
-                type="button"
-                className="cite"
-                title="Show the cited source in the viewer"
+                n={segment.n}
+                // Resolve by MARKER (review SF1): citation records are built
+                // by marker occurrence — indices misalign on non-contiguous
+                // markers ("[1] [4]" → records at array slots 0-1). The
+                // marker travels on every record (SSE + history).
+                verified={turn.citations?.find((c) => c.marker === segment.n)?.verified}
                 onClick={() => onCite && onCite(segment.n)}
-              >
-                [{segment.n}]
-              </button>
+              />
             ) : (
               <span key={index}>{segment.text}</span>
             ),

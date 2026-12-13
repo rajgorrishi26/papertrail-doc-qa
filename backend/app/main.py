@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.responses import error
-from app.api.routes import documents, health, queries
+from app.api.routes import documents, health, queries, stats
 from app.core.config import settings
 from app.core.errors import AppError
 from app.db.pool import close_pool, init_pool
@@ -42,6 +42,7 @@ app = FastAPI(
 app.include_router(health.router)
 app.include_router(documents.router)
 app.include_router(queries.router)
+app.include_router(stats.router)
 
 # CORS — the BROWSER calls the API cross-origin: the frontend serves on
 # localhost:3000 and talks to the API on localhost:8000, and without this

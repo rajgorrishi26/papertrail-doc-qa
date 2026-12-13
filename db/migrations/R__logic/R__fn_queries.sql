@@ -31,8 +31,17 @@ AS $$
     OFFSET p_offset;
 $$;
 
--- One full query entry (question, answer, stats). Soft-deleted or unknown
--- id → no row → the API answers 404.
+-- One full query entry (question, answer, stats + the citation records so
+-- the M3-F3 verified flags flow end-to-end — the SSE event carries them,
+-- and history must be able to render the same truth). Soft-deleted or
+-- unknown id → no row → the API answers 404.
+--
+-- DROP-first (standard repeatable-migration pattern): the M3-F3 addendum
+-- changed the return shape (added citations) — Postgres cannot CREATE OR
+-- REPLACE a function whose RETURNS TABLE row type changed; the drop-recreate
+-- is atomic per-file and callers resolve by name at runtime.
+DROP FUNCTION IF EXISTS fn_query_get(p_query_log_id bigint);
+
 CREATE OR REPLACE FUNCTION fn_query_get(p_query_log_id bigint)
 RETURNS TABLE (
     query_log_id bigint,
@@ -43,13 +52,27 @@ RETURNS TABLE (
     tokens_in    integer,
     tokens_out   integer,
     latency_ms   integer,
-    created_at   timestamptz
+    created_at   timestamptz,
+    citations    jsonb        -- [{document_id, page_number, table_id, bbox, verified}]
 )
 LANGUAGE sql
 STABLE
 AS $$
     SELECT q.query_log_id, q.question, q.route, q.answer, q.refused,
-           q.tokens_in, q.tokens_out, q.latency_ms, q.created_at
+           q.tokens_in, q.tokens_out, q.latency_ms, q.created_at,
+           COALESCE(
+               (SELECT jsonb_agg(jsonb_build_object(
+                            'marker',      c.marker,
+                            'document_id', c.document_id,
+                            'page_number', c.page_number,
+                            'table_id',    c.table_id,
+                            'bbox',        c.bbox,
+                            'verified',    c.verified)
+                            ORDER BY c.citation_id)
+                  FROM citations c
+                 WHERE c.query_log_id = p_query_log_id
+                   AND c.deleted_at IS NULL),
+               '[]'::jsonb)
     FROM query_logs q
     WHERE q.query_log_id = p_query_log_id
       AND q.deleted_at IS NULL;
