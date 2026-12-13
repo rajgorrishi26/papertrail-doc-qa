@@ -283,3 +283,31 @@ async def retry_document(document_id: int) -> dict[str, Any]:
     # dispatched = jobs sent (includes already-pending units). Both are
     # honest separately — requeued never inflates with re-dispatches.
     return {"requeued": requeued, "dispatched": dispatched}
+
+
+async def get_document_file(document_id: int) -> tuple[Path, str]:
+    """Resolve the CURRENT version's PDF on disk for HTTP streaming (M5:
+    the Q&A workspace's viewer). Returns (path, original filename).
+
+    Traversal guard: storage paths are written by us as relative
+    `storage/{hash}/v{N}` strings — the resolved path must stay inside the
+    storage root or the request 404s (never serves an arbitrary file)."""
+    rows = await aexecute_query(
+        "read",
+        "fn_document_file",
+        {"p_document_id": document_id},
+    )
+    if not rows:
+        raise NotFoundError("Document not found.")
+    storage_path = rows[0]["storage_path"]
+    filename = rows[0]["filename"]
+
+    root = Path("storage").resolve()
+    resolved = Path(storage_path).resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError:
+        raise NotFoundError("Document file not available.") from None
+    if not resolved.is_file():
+        raise NotFoundError("Document file not available on disk.")
+    return resolved, filename

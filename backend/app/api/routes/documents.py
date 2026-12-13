@@ -19,7 +19,7 @@ annotation failures surface at import. Backend self-check that catches them:
 """
 
 from fastapi import APIRouter, File, Form, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.responses import ok
 from app.services import documents_service
@@ -72,3 +72,15 @@ async def retry_document(document_id: int) -> JSONResponse:
     """
     result = await documents_service.retry_document(document_id)
     return ok("document_retry", result, status_code=202)
+
+
+@router.get("/api/documents/{document_id}/file")
+async def get_document_file(document_id: int) -> FileResponse:
+    """Stream the CURRENT version's PDF (M5: the Q&A workspace's viewer).
+
+    Like SSE, a file stream bypasses the JSON envelope — the body IS the
+    PDF bytes. Unknown/soft-deleted id or a missing file on disk → 404
+    envelope via the service's NotFoundError → the global handler.
+    """
+    path, filename = await documents_service.get_document_file(document_id)
+    return FileResponse(path, media_type="application/pdf", filename=filename)

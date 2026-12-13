@@ -196,3 +196,23 @@ AS $$
         min(filename)
     FROM match;
 $$;
+
+-- The current version's PDF location + original filename — serves the
+-- Q&A workspace's PDF viewer (GET /documents/{id}/file). M5: the viewer
+-- streams the file back over HTTP; the worker reads it from the shared
+-- volume instead (two consumers, one storage path).
+CREATE OR REPLACE FUNCTION fn_document_file(p_document_id bigint)
+RETURNS TABLE (
+    storage_path text,
+    filename     text
+)
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT dv.storage_path, d.filename
+    FROM documents d
+    JOIN document_versions dv
+      ON dv.document_id = d.document_id AND dv.version_no = d.current_version
+    WHERE d.document_id = p_document_id
+      AND d.deleted_at IS NULL;
+$$;
