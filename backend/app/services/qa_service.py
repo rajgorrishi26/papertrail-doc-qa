@@ -370,6 +370,18 @@ async def _gather_table_evidence(
         # it (this exact debugging session was guesswork because generated
         # SQL was never logged). Truncated — SQL is up to a few hundred chars.
         logger.info("Table SQL (%s rows): %.200s", len(rows), sql)
+        # Shape guard: the SQL's SELECT list is model-chosen — the grouping
+        # needs these keys. A deviating model output degrades to the text
+        # path instead of a KeyError mid-question (live miss: the user's
+        # "gross profit" question generated a slim SELECT and the grouping
+        # crashed on the missing table_id).
+        required = ("table_id", "document_id", "doc_filename", "page_number",
+                    "row_index", "col_index", "column_name", "value_text")
+        if rows:
+            missing = [key for key in required if key not in rows[0]]
+            if missing:
+                logger.warning("Generated SQL returned an unexpected column set (missing %s) — text-path fallback", missing)
+                return None
     except Exception as exc:
         logger.warning("Table path failed (%s) — text-path fallback", exc)
         return None
@@ -669,7 +681,7 @@ async def _gather_text_evidence(question: str) -> tuple[list[dict[str, Any]], in
             "content": row["content"],
             "score": round(entry["score"], 6),
         })
-    return evidence, embedding_tokens
+    return evidence, embedding_tokens, False
 
 
 async def _stream_chat(
