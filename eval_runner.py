@@ -1,6 +1,10 @@
 # M7 eval runner: 12 questions against the user's northwind document,
-# scored by expected-answer presence, written to the M7 Excel report.
+# scored by expected-answer presence, written to the M7 Excel report —
+# and POSTed to /api/eval/runs/import so the Eval screen shows the trend
+# (M7 Part A). The import logs in as ADMIN (env: EVAL_ADMIN_EMAIL /
+# EVAL_ADMIN_PASSWORD) — imported rows are owned by that admin.
 import json
+import os
 import time
 import urllib.request
 
@@ -76,3 +80,23 @@ print(f"\nTOTAL: {total}/{len(results)} = {round(total/len(results)*100, 1)}%")
 
 json.dump(results, open(r"D:\Rishii\Projects\Multi-Modal Document ETL and Citation-Verified Q&A\tests\reports\m7_eval_results.json", "w"), indent=1)
 print("results json written")
+
+# --- M7 Part A: persist the run so the Eval screen shows the trend ---------
+# Login as admin (env credentials — no secrets in git), then POST the scored
+# rows. Best-effort: the Excel stays the offline artifact if the import fails.
+admin_email = os.environ.get("EVAL_ADMIN_EMAIL")
+admin_password = os.environ.get("EVAL_ADMIN_PASSWORD")
+if admin_email and admin_password:
+    try:
+        login_body = json.dumps({"email": admin_email, "password": admin_password}).encode("utf-8")
+        with urllib.request.urlopen(urllib.request.Request(BASE + "/auth/login", data=login_body, headers={"Content-Type": "application/json"}, method="POST"), timeout=60) as response:
+            login_data = json.loads(response.read().decode("utf-8"))["data"]
+        admin_headers = {"Authorization": "Bearer " + login_data["access_token"], "Content-Type": "application/json"}
+        import_body = json.dumps({"rows": results}).encode("utf-8")
+        with urllib.request.urlopen(urllib.request.Request(BASE + "/eval/runs/import", data=import_body, headers=admin_headers, method="POST"), timeout=60) as response:
+            imported = json.loads(response.read().decode("utf-8"))["data"]["imported"]
+        print(f"imported {imported} eval run(s) — visible on the Eval screen")
+    except Exception as exc:
+        print(f"eval import failed (Excel is still the offline artifact): {exc}")
+else:
+    print("EVAL_ADMIN_EMAIL/EVAL_ADMIN_PASSWORD not set — skipping the Eval-screen import")

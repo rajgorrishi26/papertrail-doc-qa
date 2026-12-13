@@ -66,3 +66,13 @@ async def get_current_user_optional(
         return await _user_from_token(credentials.credentials)
     except AppError:
         return None
+
+
+async def get_current_admin_user(
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """ADMIN guard (M6 eval): same JWT chain, then the role check — a non-admin
+    gets a 403 envelope (the eval Run button costs real API requests)."""
+    if user["role"] != "admin":
+        raise AppError("forbidden", "Admin role required.", 403)
+    return user

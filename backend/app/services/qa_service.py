@@ -700,10 +700,14 @@ def _rows_to_evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 async def _gather_text_evidence(
     question: str,
     user: dict[str, Any],
+    document_id: int | None = None,
 ) -> tuple[list[dict[str, Any]], int, bool]:
     """Text path (spec 06 step 2, text branch): vector + keyword retrieval →
     RRF merge → top-8 evidence items, OWNER-SCOPED (M1A — spec 06 "ownership
     first": another user's chunks never enter the evidence).
+
+    document_id (the "do B" scope): when set, retrieval considers ONLY that
+    document; None = the whole library (the workspace toggle chooses).
 
     Returns (evidence, embedding_tokens_used, degraded) — degraded=True when
     the keyword-only fallback engaged (tester RT-FIX 4, surfaced via meta)."""
@@ -721,7 +725,7 @@ async def _gather_text_evidence(
         keyword_rows = await aexecute_query(
             "read",
             "fn_chunks_keyword_search",
-            {**owner, "p_query": question, "p_limit": EVIDENCE_TOP_K},
+            {**owner, "p_query": question, "p_limit": EVIDENCE_TOP_K, "p_document_id": document_id},
         )
         return _rows_to_evidence(keyword_rows), 0, True
     except OpenRouterError as exc:
@@ -735,7 +739,7 @@ async def _gather_text_evidence(
         keyword_rows = await aexecute_query(
             "read",
             "fn_chunks_keyword_search",
-            {**owner, "p_query": question, "p_limit": EVIDENCE_TOP_K},
+            {**owner, "p_query": question, "p_limit": EVIDENCE_TOP_K, "p_document_id": document_id},
         )
         return _rows_to_evidence(keyword_rows), 0, True
 
@@ -743,12 +747,12 @@ async def _gather_text_evidence(
         aexecute_query(
             "read",
             "fn_chunks_vector_search",
-            {**owner, "p_query_embedding": query_embedding_text, "p_limit": VECTOR_TOP_K},
+            {**owner, "p_query_embedding": query_embedding_text, "p_limit": VECTOR_TOP_K, "p_document_id": document_id},
         ),
         aexecute_query(
             "read",
             "fn_chunks_keyword_search",
-            {**owner, "p_query": question, "p_limit": KEYWORD_TOP_K},
+            {**owner, "p_query": question, "p_limit": KEYWORD_TOP_K, "p_document_id": document_id},
         ),
     )
 
