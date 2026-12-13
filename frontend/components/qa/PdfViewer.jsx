@@ -25,7 +25,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
-import { API_BASE_URL } from "../../lib/api";
+import { API_BASE_URL, refreshAccessToken } from "../../lib/api";
 import { getAccessToken } from "../../lib/auth";
 
 pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
@@ -62,10 +62,18 @@ export default function PdfViewer({ documentId, highlight }) {
     setFileError(null);
     (async () => {
       try {
-        const response = await fetch(
-          `${API_BASE_URL}/api/documents/${effectiveDocumentId}/file`,
-          { headers: { Authorization: `Bearer ${getAccessToken()}` } },
-        );
+        // 401 → ONE silent refresh → retry (the same policy as api.request/
+        // sse.js): the access token lives only 30 minutes, and this viewer
+        // outlives it (live finding — "Failed to load the PDF" after 30 min).
+        const authedFetch = async () =>
+          fetch(`${API_BASE_URL}/api/documents/${effectiveDocumentId}/file`, {
+            headers: { Authorization: `Bearer ${getAccessToken()}` },
+          });
+        let response = await authedFetch();
+        if (response.status === 401) {
+          await refreshAccessToken();   // throws → the session is truly over
+          response = await authedFetch();
+        }
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const buffer = await response.arrayBuffer();
         // Wrap the bytes in a LOCAL BLOB URL (live crash fix): handing pdf.js
