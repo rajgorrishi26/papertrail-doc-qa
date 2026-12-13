@@ -2,17 +2,19 @@
 -- R__fn_stats — repeatable migration: aggregate reads for the M6 screens.
 --   fn_query_stats    → GET /api/stats   (one honest aggregate row)
 --   fn_eval_runs_list → GET /api/eval/runs (runs table, newest first)
--- All reads are active-only (deleted_at IS NULL — spec 03).
+-- All reads are active-only (deleted_at IS NULL — spec 03) and
+-- OWNER-SCOPED (M1A): admin sees the GLOBAL ledger (incl. NULL-owned
+-- pre-auth rows), regular users see strictly their own — the ownership
+-- pattern (see fn_documents_list).
+-- DROP-first on both: the M1A addendum changed the SIGNATURES.
 -- ============================================================================
 
--- The query ledger in one row. Shapes match the Stats screen's cards:
--- headline numbers as scalars, breakdowns as jsonb (one row / one round-trip;
--- the gateway maps it to a single dict the service passes through).
---   route_counts  → {"text": n, "table": n, "both": n, "refused": n} (routes seen)
---   daily_counts  → [{"day": "YYYY-MM-DD", "count": n}] for the LAST 7 days
--- refusal_rate: count(refused) / count(all), 0 on an empty ledger (no
--- division by zero — an honest "0% refused" for a fresh install).
-CREATE OR REPLACE FUNCTION fn_query_stats()
+DROP FUNCTION IF EXISTS fn_query_stats();
+
+CREATE OR REPLACE FUNCTION fn_query_stats(
+    p_owner_id bigint,
+    p_is_admin boolean
+)
 RETURNS TABLE (
     total_queries  bigint,
     refused_count  bigint,
@@ -27,21 +29,33 @@ LANGUAGE sql
 STABLE
 AS $$
     SELECT
-        (SELECT count(*) FROM query_logs q WHERE q.deleted_at IS NULL),
-        (SELECT count(*) FROM query_logs q WHERE q.deleted_at IS NULL AND q.refused),
+        (SELECT count(*) FROM query_logs q
+          WHERE q.deleted_at IS NULL
+            AND (p_is_admin OR q.owner_id = p_owner_id)),
+        (SELECT count(*) FROM query_logs q
+          WHERE q.deleted_at IS NULL AND q.refused
+            AND (p_is_admin OR q.owner_id = p_owner_id)),
         COALESCE(
             (SELECT count(*) FILTER (WHERE q.refused)::real / NULLIF(count(*), 0)
                FROM query_logs q
-              WHERE q.deleted_at IS NULL),
+              WHERE q.deleted_at IS NULL
+                AND (p_is_admin OR q.owner_id = p_owner_id)),
             0),
-        COALESCE((SELECT avg(q.latency_ms)::real FROM query_logs q WHERE q.deleted_at IS NULL), 0),
-        COALESCE((SELECT sum(q.tokens_in) FROM query_logs q WHERE q.deleted_at IS NULL), 0),
-        COALESCE((SELECT sum(q.tokens_out) FROM query_logs q WHERE q.deleted_at IS NULL), 0),
+        COALESCE((SELECT avg(q.latency_ms)::real FROM query_logs q
+                   WHERE q.deleted_at IS NULL
+                     AND (p_is_admin OR q.owner_id = p_owner_id)), 0),
+        COALESCE((SELECT sum(q.tokens_in) FROM query_logs q
+                   WHERE q.deleted_at IS NULL
+                     AND (p_is_admin OR q.owner_id = p_owner_id)), 0),
+        COALESCE((SELECT sum(q.tokens_out) FROM query_logs q
+                   WHERE q.deleted_at IS NULL
+                     AND (p_is_admin OR q.owner_id = p_owner_id)), 0),
         COALESCE(
             (SELECT jsonb_object_agg(route_counts.route, route_counts.c)
                FROM (SELECT route, count(*) AS c
                        FROM query_logs
                       WHERE deleted_at IS NULL
+                        AND (p_is_admin OR owner_id = p_owner_id)
                       GROUP BY route) AS route_counts),
             '{}'::jsonb),
         COALESCE(
@@ -50,13 +64,21 @@ AS $$
                        FROM query_logs
                       WHERE deleted_at IS NULL
                         AND created_at >= now() - interval '7 days'
+                        AND (p_is_admin OR owner_id = p_owner_id)
                       GROUP BY day) AS days),
             '[]'::jsonb);
 $$;
 
 -- Eval runs, newest first (M6 eval screen). Capped at 100 — the table is a
 -- trend view, not an archive; the harness inserts fresh rows per run.
-CREATE OR REPLACE FUNCTION fn_eval_runs_list()
+-- OWNER-SCOPED: eval_runs rows created pre-M1A have owner_id NULL → visible
+-- to the ADMIN only (bootstrap admin sees the seeded history).
+DROP FUNCTION IF EXISTS fn_eval_runs_list();
+
+CREATE OR REPLACE FUNCTION fn_eval_runs_list(
+    p_owner_id bigint,
+    p_is_admin boolean
+)
 RETURNS TABLE (
     eval_run_id     bigint,
     question        text,
@@ -77,6 +99,7 @@ AS $$
            e.created_at
     FROM eval_runs e
     WHERE e.deleted_at IS NULL
+      AND (p_is_admin OR e.owner_id = p_owner_id)
     ORDER BY e.created_at DESC
     LIMIT 100;
 $$;

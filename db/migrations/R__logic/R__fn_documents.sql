@@ -12,17 +12,26 @@
 -- superseded-version rows are kept solely for citation history.
 -- ============================================================================
 
--- One row per active document, newest first. The progress numbers come from
--- the per-page checkpoint tickets (ingestion_units), so the list always
--- shows live pipeline state: "Processing — page 12/50" (spec FR1).
+-- One row per active document, newest first, OWNER-SCOPED (M1A).
 --
--- DROP-first (standard repeatable-migration pattern): the M4 addendum changed
--- the return shape (added current_version), and Postgres cannot CREATE OR
--- REPLACE a function whose RETURNS TABLE row type changed. The drop-recreate
--- is atomic per-file, and callers resolve by name at runtime — nothing breaks.
+-- THE OWNERSHIP PATTERN (defined here, used by every scoped read — see
+-- also fn_document_get, fn_ingestion_retryable_units, fn_queries_*, fn_stats):
+--   (p_is_admin OR d.owner_id = p_owner_id)
+-- Admin sees ALL rows (including NULL-owned ones — pre-auth documents have
+-- no owner and NO backfill rewrote history; the bootstrap admin sees them).
+-- Regular users see strictly their own rows; NULL-owned rows are hidden
+-- from them (spec 03 ownership rule).
+--
+-- DROP-first (standard repeatable-migration pattern): the M1A addendum
+-- changed the SIGNATURE (owner params added) — Postgres cannot OR-REPLACE
+-- past an argument-list change (it would create an overload instead);
+-- callers resolve by name + args at runtime.
 DROP FUNCTION IF EXISTS fn_documents_list();
 
-CREATE OR REPLACE FUNCTION fn_documents_list()
+CREATE OR REPLACE FUNCTION fn_documents_list(
+    p_owner_id bigint,
+    p_is_admin boolean
+)
 RETURNS TABLE (
     id              bigint,        -- API contract name for documents.document_id
     filename        text,
@@ -69,15 +78,25 @@ AS $$
         d.created_at
     FROM documents d
     WHERE d.deleted_at IS NULL
+      AND (p_is_admin OR d.owner_id = p_owner_id)   -- ownership pattern (see above)
     ORDER BY d.created_at DESC;
 $$;
 
--- Full detail for one document. Child collections are aggregated to jsonb
--- so the whole detail arrives in ONE row/round-trip (the gateway maps rows
--- to dicts — a single-row jsonb result keeps the service trivially thin).
--- The `tables` column reads the real tables table: it is naturally empty
--- until the worker starts storing extractions (M1 feature 2).
-CREATE OR REPLACE FUNCTION fn_document_get(p_document_id bigint)
+-- Full detail for one document, OWNER-SCOPED (ownership pattern — see
+-- fn_documents_list; admin bypass included). Child collections are
+-- aggregated to jsonb so the whole detail arrives in ONE row/round-trip
+-- (the gateway maps rows to dicts — a single-row jsonb result keeps the
+-- service trivially thin). The `tables` column reads the real tables table:
+-- it fills as the worker stores extractions.
+--
+-- DROP-first: the M1A addendum changed the SIGNATURE (owner params added).
+DROP FUNCTION IF EXISTS fn_document_get(p_document_id bigint);
+
+CREATE OR REPLACE FUNCTION fn_document_get(
+    p_document_id bigint,
+    p_owner_id    bigint,
+    p_is_admin    boolean
+)
 RETURNS TABLE (
     document_id     bigint,
     filename        text,
@@ -147,29 +166,38 @@ AS $$
             AND f.deleted_at IS NULL)
     FROM documents d
     WHERE d.document_id = p_document_id
-      AND d.deleted_at IS NULL;   -- soft-deleted → no row → API returns 404
+      AND d.deleted_at IS NULL
+      AND (p_is_admin OR d.owner_id = p_owner_id);   -- ownership pattern; no row → 404
 $$;
 
--- Duplicate guard (spec 03 "Rules" + spec 04 POST /documents): a NEW upload
--- whose hash matches ANY stored version of ANY ACTIVE document is rejected
--- before processing, and the 409 body names the existing document. We scan
--- document_versions (not just documents.file_hash) because the update flow
--- keeps v1/v2… rows — a re-upload of an older version of an edited document
--- must still be caught. Soft-deleted documents release their hash, so a
--- re-upload after deletion is allowed.
+-- Duplicate guard (spec 03 "Rules" + spec 04 POST /documents) — OWNER-SCOPED
+-- (review SF6): a re-upload is only a duplicate for the OWNER — two users
+-- may legitimately hold identical bytes, and blocking user B with a 409
+-- naming user A's file would be a cross-user DISCLOSURE plus a permanent
+-- block. Admin uploads keep the global guard (they manage the whole corpus).
+-- We scan document_versions (any stored version of an active document, M2
+-- semantics); soft-deleted documents release their hash.
 --
 -- Always returns exactly ONE row (aggregates never produce zero rows):
 --   * "exists" is quoted because EXISTS is a reserved SQL keyword and cannot
 --     be an unquoted column name.
---   * The guard guarantees at most one ACTIVE document can hold a given hash
---     (uploads and the M2 update flow both 409 on any stored-version match);
---     the body still selects one row deterministically (oldest) so the
---     reported id and filename are a coherent pair.
+--   * The guard guarantees at most one ACTIVE document per owner can hold a
+--     given hash; the body still selects one row deterministically (oldest)
+--     so the reported id and filename are a coherent pair.
 --
 -- NOTE: this check is only the FAST PATH in the service. sp_documents_create
--- re-checks the hash inside its own transaction (with an advisory lock), so
--- a race between two identical uploads still cannot duplicate a document.
-CREATE OR REPLACE FUNCTION fn_file_hash_exists(p_hash text)
+-- re-checks the hash inside its own transaction (owner-scoped too), so a
+-- race between two identical uploads by the SAME owner still cannot
+-- duplicate a document.
+--
+-- DROP-first: the M1A addendum changed the SIGNATURE (owner params added).
+DROP FUNCTION IF EXISTS fn_file_hash_exists(text);
+
+CREATE OR REPLACE FUNCTION fn_file_hash_exists(
+    p_hash     text,
+    p_owner_id bigint,
+    p_is_admin boolean
+)
 RETURNS TABLE (
     "exists"             boolean,
     existing_document_id bigint,
@@ -187,6 +215,7 @@ AS $$
         JOIN documents d ON d.document_id = dv.document_id
         WHERE dv.file_hash = p_hash
           AND d.deleted_at IS NULL
+          AND (p_is_admin OR d.owner_id = p_owner_id)   -- ownership pattern
         ORDER BY d.created_at, dv.document_version_id
         LIMIT 1
     )

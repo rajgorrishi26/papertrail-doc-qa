@@ -22,6 +22,12 @@ from app.core.config import settings
 from app.core.errors import AppError, DuplicateDocumentError, InvalidUploadError, NotFoundError
 from app.db.gateway import aexecute_query
 
+
+def _owner_params(user: dict[str, Any]) -> dict[str, Any]:
+    """The M1A ownership parameters every scoped read takes: the caller's id
+    + their admin flag (see fn_documents_list for the SQL-side pattern)."""
+    return {"p_owner_id": user["user_id"], "p_is_admin": user["role"] == "admin"}
+
 logger = logging.getLogger(__name__)
 
 # A real PDF always starts with these bytes (spec 04: PDF magic-byte check).
@@ -99,12 +105,16 @@ async def create_document(
     file_bytes: bytes,
     filename: str,
     source: str | None,
+    owner_id: int,
 ) -> dict[str, Any]:
     """Run the full upload pipeline; return the 202 response body.
 
     The duplicate check runs BEFORE any write (spec 04: "before any
     processing"), and page counting runs before the file is saved so a
     corrupt-but-magic-matching file leaves no orphan file on disk.
+    The duplicate guard is deliberately GLOBAL (any owner's stored version
+    blocks a re-upload — spec 03 "Rules"): identical content is identical
+    content, regardless of who uploaded it first.
     """
     validate_upload(file_bytes, filename)
 
@@ -116,7 +126,11 @@ async def create_document(
 
     file_hash = compute_file_hash(file_bytes)
 
-    hash_rows = await aexecute_query("read", "fn_file_hash_exists", {"p_hash": file_hash})
+    hash_rows = await aexecute_query(
+        "read",
+        "fn_file_hash_exists",
+        {"p_hash": file_hash, **_owner_params(user)},
+    )
     # fn_file_hash_exists always returns exactly one row:
     # ("exists", existing_document_id, existing_filename) — id/name are NULL
     # when no active document holds the hash.
@@ -130,14 +144,15 @@ async def create_document(
     total_pages = count_pages(file_bytes)
     storage_path = save_pdf(file_bytes, file_hash)
 
-    # owner_id stays NULL until M1A wires authentication; the procedure
-    # creates status='queued' + one pending unit per page in one transaction.
+    # owner_id comes from the JWT (M1A): the document is owned by its
+    # uploader; the procedure creates status='queued' + one pending unit per
+    # page in one transaction.
     try:
         created = await aexecute_query(
             "write",
             "sp_documents_create",
             {
-                "p_owner_id": None,
+                "p_owner_id": owner_id,
                 "p_filename": filename,
                 "p_storage_path": storage_path,
                 "p_file_hash": file_hash,
@@ -186,18 +201,26 @@ async def create_document(
     return {"document_id": document_id, "status": "processing"}
 
 
-async def list_documents() -> list[dict[str, Any]]:
-    """All active documents, newest first (shape owned by fn_documents_list)."""
-    return await aexecute_query("read", "fn_documents_list", {})
+async def list_documents(user: dict[str, Any]) -> list[dict[str, Any]]:
+    """The caller's documents (admins see all), newest first — shape owned
+    by fn_documents_list, scoping via the M1A ownership pattern."""
+    return await aexecute_query(
+        "read", "fn_documents_list", {**_owner_params(user)}
+    )
 
 
-async def get_document(document_id: int) -> dict[str, Any]:
-    """One document's detail (shape owned by fn_document_get).
+async def get_document(user: dict[str, Any], document_id: int) -> dict[str, Any]:
+    """One document's detail (shape owned by fn_document_get), OWNER-SCOPED.
 
-    Raises NotFoundError (→ 404 envelope) when the id is unknown or the
-    document is soft-deleted.
+    Raises NotFoundError (→ 404 envelope) when the id is unknown,
+    soft-deleted, or OWNED BY SOMEONE ELSE — ownership is invisible = 404
+    (spec 03: user B cannot even learn that user A's document exists).
     """
-    rows = await aexecute_query("read", "fn_document_get", {"p_document_id": document_id})
+    rows = await aexecute_query(
+        "read",
+        "fn_document_get",
+        {"p_document_id": document_id, **_owner_params(user)},
+    )
     if not rows:
         raise NotFoundError(
             "document_not_found",
@@ -206,9 +229,9 @@ async def get_document(document_id: int) -> dict[str, Any]:
     return rows[0]
 
 
-async def retry_document(document_id: int) -> dict[str, Any]:
+async def retry_document(user: dict[str, Any], document_id: int) -> dict[str, Any]:
     """Manual retry (spec 04 POST /documents/{id}/retry): re-enqueue and
-    re-dispatch page jobs for the CURRENT version.
+    re-dispatch page jobs for the CURRENT version, OWNER-SCOPED.
 
     Three rescue classes (spec 09 notes this endpoint as the designated
     recovery path):
@@ -219,14 +242,14 @@ async def retry_document(document_id: int) -> dict[str, Any]:
         stuck in 'queued') — dispatched here, claim absorbs duplicates.
     A LIVE lease (a worker genuinely running a page right now) → 409.
     """
-    # 404 for unknown/soft-deleted documents (also gives us current_version
-    # for dispatching).
-    document = await get_document(document_id)
+    # 404 for unknown/soft-deleted/FOREIGN documents (also gives us
+    # current_version for dispatching).
+    document = await get_document(user, document_id)
 
     units = await aexecute_query(
         "read",
         "fn_ingestion_retryable_units",
-        {"p_document_id": document_id},
+        {"p_document_id": document_id, **_owner_params(user)},
     )
     live_processing = [
         unit for unit in units
@@ -244,7 +267,7 @@ async def retry_document(document_id: int) -> dict[str, Any]:
     created = await aexecute_query(
         "write",
         "sp_ingestion_retry_document",
-        {"p_document_id": document_id},
+        {"p_document_id": document_id, **_owner_params(user)},
     )
     requeued = created[0]["p_requeued"] if created else 0
 
@@ -285,20 +308,23 @@ async def retry_document(document_id: int) -> dict[str, Any]:
     return {"requeued": requeued, "dispatched": dispatched}
 
 
-async def get_document_file(document_id: int) -> tuple[Path, str]:
+async def get_document_file(user: dict[str, Any], document_id: int) -> tuple[Path, str]:
     """Resolve the CURRENT version's PDF on disk for HTTP streaming (M5:
     the Q&A workspace's viewer). Returns (path, original filename).
 
-    Traversal guard: storage paths are written by us as relative
-    `storage/{hash}/v{N}` strings — the resolved path must stay inside the
-    storage root or the request 404s (never serves an arbitrary file)."""
+    OWNERSHIP first: get_document raises 404 for foreign/unknown documents;
+    only then is the file path resolved (fn_document_file). Traversal guard:
+    storage paths are written by us as relative `storage/{hash}/v{N}`
+    strings — the resolved path must stay inside the storage root or the
+    request 404s (never serves an arbitrary file)."""
+    await get_document(user, document_id)   # ownership + existence gate
     rows = await aexecute_query(
         "read",
         "fn_document_file",
         {"p_document_id": document_id},
     )
     if not rows:
-        raise NotFoundError("Document not found.")
+        raise NotFoundError("document_not_found", "Document not found.")
     storage_path = rows[0]["storage_path"]
     filename = rows[0]["filename"]
 
@@ -307,7 +333,7 @@ async def get_document_file(document_id: int) -> tuple[Path, str]:
     try:
         resolved.relative_to(root)
     except ValueError:
-        raise NotFoundError("Document file not available.") from None
+        raise NotFoundError("document_not_found", "Document file not available.") from None
     if not resolved.is_file():
-        raise NotFoundError("Document file not available on disk.")
+        raise NotFoundError("document_not_found", "Document file not available on disk.")
     return resolved, filename

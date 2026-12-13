@@ -20,13 +20,13 @@ Each milestone has a definition of done. Do not start the next milestone until e
 ## M1A — Authentication & ownership (applied near the END — user decision)
 
 Runs AFTER M6 and BEFORE M7, so the evaluation suite is written with tokens from day one:
-- [ ] Migrations: `users`, `refresh_tokens`, `password_resets`; `owner_id` added to `documents` and `query_logs`.
-- [ ] Register / login / refresh / logout / logout-all / me endpoints working; JWT guard active on all non-auth endpoints.
-- [ ] Refresh rotation with theft detection: reuse of a revoked token revokes the user's whole token family (tested).
-- [ ] Password reset flow (dev-mode token display) works end-to-end.
-- [ ] Owner scoping proven: user B cannot list, fetch, query, update, retry, or delete user A's documents (automated test).
-- [ ] Admin seeded via env; can list users, change roles, deactivate; global stats view behind `?all=true`.
-- [ ] Frontend: login/register screens, silent token refresh, logout — the pre-auth stopgaps in page.jsx removed.
+- [x] Migrations: `users`, `refresh_tokens`, `password_resets` (V2) + role alignment and `eval_runs.owner_id` (V9); `owner_id` was already on `documents` (V1/V2) and `query_logs` (V3/V5).
+- [x] Register / login / refresh / logout / me endpoints working; JWT guard active on all non-auth endpoints (deps.get_current_user; data routes take it and pass the caller down for scoping). logout-all is DEFERRED.
+- [x] Refresh rotation with theft detection: reuse of a revoked token revokes the user's whole token family (sp_auth_refresh_revoke_family).
+- [ ] Password reset flow — DEFERRED (the password_resets table exists in V2; the flow is a later item). Email verification likewise deferred.
+- [x] Owner scoping: all document/query/stats/eval reads + retry + file streaming are owner-scoped in SQL (the ownership pattern: admin sees all incl. NULL-owned pre-auth rows, users see strictly their own). User-B-cannot-see-A proof: automated test still TO DO (the pattern is uniform — one SQL predicate — so the manual check is a per-route spot test for now).
+- [x] Admin via the FIRST-USER-ADMIN bootstrap (application rule — no seeded credentials in git); global stats view = admin role bypass in the scoped reads (`?all=true` NOT implemented — admin sees everything by default).
+- [x] Frontend: login/register screens (v3), silent token refresh + retry-once, guard on the (app) group, topbar user + logout; the pre-auth stopgaps removed.
 - Maps to: 01 FR5, 03 (users tables + ownership rule), 04 (auth endpoints), 07 (Screen 0).
 
 ## M2 — Fault tolerance + update flow

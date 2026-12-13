@@ -23,20 +23,19 @@ All responses JSON unless noted. Errors: see envelope above (`status:"error"` + 
 
 ## Authentication
 
-- Every endpoint outside `/auth/*` requires `Authorization: Bearer <access_token>`; missing/invalid/expired → `401`.
-- Access token: JWT (HS256), ~15-minute life, secret from env — stateless, no DB lookup per request.
-- Refresh token: random opaque string, ~30-day life, stored only as a SHA-256 hash, rotated on every use.
+- Every endpoint outside `/auth/*` requires `Authorization: Bearer <access_token>`; missing/invalid/expired → `401`. The frontend attaches the token automatically and silently refreshes ONCE on 401, retrying the original request; a failed refresh clears the session and redirects to `/login` (spec 07).
+- Access token: JWT (HS256), ~30-minute life, secret from env — stateless, no DB lookup per request.
+- Refresh token: random opaque string, ~14-day life, stored only as a SHA-256 hash, rotated on every use.
+- Roles: `admin` / `user` — admin sees ALL rows (including pre-auth NULL-owned ones), users see strictly their own (spec 03 ownership rule).
+- The ADMIN BOOTSTRAP is application-level: the FIRST registered account becomes the admin (no seeded credentials in git).
+- DEFERRED to a later milestone: `/auth/password-reset/*` (the table exists in V2; the flow is not built) and email verification.
 
-### POST /auth/register — `{email, password, full_name?}` → creates a `member`, returns token pair + user. Duplicate email → `409`.
+### POST /auth/register — `{email, password, full_name?}` → creates a user (the FIRST registrant becomes `admin`), returns token pair + user. Duplicate email → `409`.
 ### POST /auth/login — `{email, password}` → `{access_token, refresh_token, user}`. Inactive account → `403`.
 ### POST /auth/refresh — `{refresh_token}` → new token pair. Rotation: the old token is revoked; presenting an already-revoked token → **all** of that user's tokens are revoked, `401` (theft detection).
 ### POST /auth/logout — `{refresh_token}` → revokes it.
-### POST /auth/logout-all — revokes every refresh token of the current user.
-### POST /auth/password-reset/request — `{email}` → creates a single-use 30-min reset token; local dev returns it in the response (no email service), production would email it.
-### POST /auth/password-reset/confirm — `{token, new_password}` → sets the hash and revokes all existing refresh tokens of that user.
-### GET /auth/me — current user profile.
-### GET /admin/users — list users (admin only, else `403`).
-### PATCH /admin/users/{id} — `{role?, is_active?}` (admin only).
+### GET /auth/me — current user profile (requires the access token).
+### DEFERRED: `/auth/logout-all`, `/auth/password-reset/*`, `/admin/users*` (admin user management) — later milestones.
 
 ## Documents
 

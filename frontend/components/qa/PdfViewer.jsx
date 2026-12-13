@@ -25,7 +25,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
+import { useEffect, useRef, useState } from "react";
+import { Document, Page, pdfjs } from "react-pdf";
 import { API_BASE_URL } from "../../lib/api";
+import { getAccessToken } from "../../lib/auth";
 
 pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 
@@ -36,11 +39,45 @@ export default function PdfViewer({ documentId, highlight }) {
   const [pagePointHeight, setPagePointHeight] = useState(null);
   const [jumpDraft, setJumpDraft] = useState("");
   const [containerWidth, setContainerWidth] = useState(null);
+  const [fileData, setFileData] = useState(null);   // ArrayBuffer (review BLOCKER 2)
+  const [fileError, setFileError] = useState(null);
   const containerRef = useRef(null);
 
   // A citation may cite a DIFFERENT document than the one scoped in the URL —
   // the highlight carries its own documentId and takes precedence.
   const effectiveDocumentId = highlight?.documentId ?? documentId;
+
+  // Fetch the PDF bytes through the AUTHENTICATED path (review BLOCKER 2):
+  // react-pdf fetches `file` URLs internally WITHOUT headers, so a plain URL
+  // would 401 against the guarded /file endpoint. We fetch with the JWT and
+  // hand react-pdf the raw bytes (file={{ data }}). NO token-in-query-param —
+  // that leaks into server logs (reviewer-recommended alternative rejected).
+  useEffect(() => {
+    if (!effectiveDocumentId) {
+      setFileData(null);
+      setFileError(null);
+      return undefined;
+    }
+    let cancelled = false;
+    setFileData(null);
+    setFileError(null);
+    (async () => {
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/api/documents/${effectiveDocumentId}/file`,
+          { headers: { Authorization: `Bearer ${getAccessToken()}` } },
+        );
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const buffer = await response.arrayBuffer();
+        if (!cancelled) setFileData(buffer);
+      } catch (err) {
+        if (!cancelled) setFileError(`Failed to load the PDF (${err.message}).`);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveDocumentId]);
 
   // Reset whenever the rendered document changes.
   useEffect(() => {
@@ -90,9 +127,6 @@ export default function PdfViewer({ documentId, highlight }) {
     setJumpDraft(String(pageNumber));
   }, [pageNumber]);
 
-  const fileUrl = effectiveDocumentId
-    ? `${API_BASE_URL}/api/documents/${effectiveDocumentId}/file`
-    : null;
   const renderWidth = containerWidth ? Math.min(containerWidth - 40, 720) : 620;
   // scale = rendered pixels per PDF point (the invariant behind the overlay).
   const scale = pagePointWidth ? renderWidth / pagePointWidth : null;
@@ -189,11 +223,18 @@ export default function PdfViewer({ documentId, highlight }) {
               />
             )}
 
+            {!fileData && !fileError && (
+              <p className="p-4 text-sm text-[#9aa7b5]">Loading document…</p>
+            )}
+
             <Document
-              file={fileUrl}
+              // BINARY data path (review BLOCKER 2): the bytes were fetched
+              // through the authenticated route above — react-pdf accepts
+              // { data } typed-array/ArrayBuffer sources directly, so the
+              // JWT never has to ride in a URL.
+              file={fileData ? { data: fileData } : null}
               onLoadSuccess={(pdf) => setPageCount(pdf.numPages)}
-              loading={<p className="p-4 text-sm text-[#9aa7b5]">Loading document…</p>}
-              error={<p className="p-4 text-sm text-[#f87171]">Failed to load the PDF.</p>}
+              error={<p className="p-4 text-sm text-[#f87171]">{fileError || "Failed to load the PDF."}</p>}
             >
               <Page
                 pageNumber={pageNumber}

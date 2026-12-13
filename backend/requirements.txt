@@ -22,6 +22,13 @@ redis>=6.1,<7
 # Settings loaded from environment / .env (see app/core/config.py)
 pydantic-settings>=2.4
 
+# Auth (M1A): JWT access tokens + bcrypt password hashing.
+# PyJWT: HS256 encode/decode of the short-lived access tokens.
+# passlib[bcrypt]: the bcrypt implementation (hash/verify) — passlib wraps
+# the bcrypt library with version-safety handling that bcrypt alone lacks.
+PyJWT>=2.8,<3
+passlib[bcrypt]>=1.7,<2
+
 # File-upload parsing (used from M1: PDF uploads)
 python-multipart>=0.0.9
 

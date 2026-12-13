@@ -612,9 +612,20 @@ def _strip_unmapped_markers(answer: str, evidence_count: int) -> str:
     return _CITATION_RE.sub(_keep, answer)
 
 
-async def _has_processed_documents() -> bool:
-    """Spec 06 edge case: refuse immediately when nothing is processed."""
-    documents = await aexecute_query("read", "fn_documents_list", {})
+def _owner_params(user: dict[str, Any]) -> dict[str, Any]:
+    """The M1A ownership parameters for every scoped read (same pattern as
+    documents_service's helper — the SQL-side rule is documented once in
+    fn_documents_list)."""
+    return {"p_owner_id": user["user_id"], "p_is_admin": user["role"] == "admin"}
+
+
+async def _has_processed_documents(user: dict[str, Any]) -> bool:
+    """Spec 06 edge case, OWNER-SCOPED (M1A): refuse immediately when THIS
+    user has no processed documents (admins may be asked about the NULL-owned
+    pre-auth corpus — the ownership pattern grants them those rows)."""
+    documents = await aexecute_query(
+        "read", "fn_documents_list", {**_owner_params(user)}
+    )
     return any(doc["status"] in ("ready", "partial") for doc in documents)
 
 
@@ -636,12 +647,17 @@ def _rows_to_evidence(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-async def _gather_text_evidence(question: str) -> tuple[list[dict[str, Any]], int, bool]:
+async def _gather_text_evidence(
+    question: str,
+    user: dict[str, Any],
+) -> tuple[list[dict[str, Any]], int, bool]:
     """Text path (spec 06 step 2, text branch): vector + keyword retrieval →
-    RRF merge → top-8 evidence items.
+    RRF merge → top-8 evidence items, OWNER-SCOPED (M1A — spec 06 "ownership
+    first": another user's chunks never enter the evidence).
 
     Returns (evidence, embedding_tokens_used, degraded) — degraded=True when
     the keyword-only fallback engaged (tester RT-FIX 4, surfaced via meta)."""
+    owner = _owner_params(user)
     # QUESTION-EMBED FALLBACK (TEMPORARY — see the except block): when
     # OpenRouter's daily budget is exhausted, degrade to keyword-only
     # retrieval instead of failing the whole question.
@@ -655,7 +671,7 @@ async def _gather_text_evidence(question: str) -> tuple[list[dict[str, Any]], in
         keyword_rows = await aexecute_query(
             "read",
             "fn_chunks_keyword_search",
-            {"p_query": question, "p_limit": EVIDENCE_TOP_K},
+            {**owner, "p_query": question, "p_limit": EVIDENCE_TOP_K},
         )
         return _rows_to_evidence(keyword_rows), 0, True
     except OpenRouterError as exc:
@@ -669,7 +685,7 @@ async def _gather_text_evidence(question: str) -> tuple[list[dict[str, Any]], in
         keyword_rows = await aexecute_query(
             "read",
             "fn_chunks_keyword_search",
-            {"p_query": question, "p_limit": EVIDENCE_TOP_K},
+            {**owner, "p_query": question, "p_limit": EVIDENCE_TOP_K},
         )
         return _rows_to_evidence(keyword_rows), 0, True
 
@@ -677,12 +693,12 @@ async def _gather_text_evidence(question: str) -> tuple[list[dict[str, Any]], in
         aexecute_query(
             "read",
             "fn_chunks_vector_search",
-            {"p_query_embedding": query_embedding_text, "p_limit": VECTOR_TOP_K},
+            {**owner, "p_query_embedding": query_embedding_text, "p_limit": VECTOR_TOP_K},
         ),
         aexecute_query(
             "read",
             "fn_chunks_keyword_search",
-            {"p_query": question, "p_limit": KEYWORD_TOP_K},
+            {**owner, "p_query": question, "p_limit": KEYWORD_TOP_K},
         ),
     )
 
@@ -793,11 +809,13 @@ async def _stream_chat(
         usage_out["completion_tokens"] = 0
 
 
-async def ask_question(question: str) -> AsyncGenerator[str, None]:
+async def ask_question(question: str, user: dict[str, Any]) -> AsyncGenerator[str, None]:
     """The whole SSE answer flow: meta → evidence → delta* → citations → done.
 
     The query_logs row is INSERTED before the meta event (so meta carries the
     real query_log_id) and COMPLETED before the done event (spec 06 step 5).
+    The question is OWNED by the authenticated caller (M1A) — evidence and
+    history are scoped to them.
 
     Failure discipline (spec 04: the stream NEVER hangs without a done): the
     ENTIRE body lives in one try/except — even a pre-meta DB failure emits an
@@ -806,6 +824,7 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
     """
     started = time.monotonic()
     route = route_question(question)
+    owner_id = user["user_id"]
     query_id = None
     answer_parts: list[str] = []
     # The answer persisted to query_logs — set by the non-refused draft path
@@ -820,7 +839,7 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
         log_rows = await aexecute_query(
             "write",
             "sp_queries_log",
-            {"p_owner_id": None, "p_question": question, "p_route": route},  # owner: M1A
+            {"p_owner_id": owner_id, "p_question": question, "p_route": route},
         )
         query_id = log_rows[0]["p_query_log_id"]
 
@@ -830,7 +849,7 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
         # (Order is still contract-correct: meta precedes evidence.)
         evidence: list[dict[str, Any]] = []
         degraded = False
-        no_processed_docs = not await _has_processed_documents()
+        no_processed_docs = not await _has_processed_documents(user)
 
         if not no_processed_docs:
             # Route dispatch (spec 06 steps 1-2). `route` may be REASSIGNED
@@ -853,7 +872,7 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
                     evidence.extend(table_evidence)
 
             if route in ("text", "both"):
-                text_evidence, embedding_tokens, degraded = await _gather_text_evidence(question)
+                text_evidence, embedding_tokens, degraded = await _gather_text_evidence(question, user)
                 tokens_in += embedding_tokens
                 # "both" = one numbered list, table blocks first (spec 06
                 # step 4 merge); the text list stays capped at top 8.
@@ -983,18 +1002,24 @@ async def ask_question(question: str) -> AsyncGenerator[str, None]:
     })
 
 
-async def list_queries(limit: int, offset: int) -> list[dict[str, Any]]:
-    """Recent queries, newest first (shape owned by fn_queries_recent)."""
+async def list_queries(user: dict[str, Any], limit: int, offset: int) -> list[dict[str, Any]]:
+    """The caller's recent queries, newest first (shape owned by
+    fn_queries_recent; scoping via the M1A ownership pattern)."""
     return await aexecute_query(
         "read",
         "fn_queries_recent",
-        {"p_limit": limit, "p_offset": offset},
+        {**_owner_params(user), "p_limit": limit, "p_offset": offset},
     )
 
 
-async def get_query(query_log_id: int) -> dict[str, Any]:
-    """One full query entry; unknown/soft-deleted id → 404 envelope."""
-    rows = await aexecute_query("read", "fn_query_get", {"p_query_log_id": query_log_id})
+async def get_query(user: dict[str, Any], query_log_id: int) -> dict[str, Any]:
+    """One full query entry; unknown/soft-deleted/FOREIGN id → 404 envelope
+    (ownership is invisible = 404, spec 03)."""
+    rows = await aexecute_query(
+        "read",
+        "fn_query_get",
+        {"p_query_log_id": query_log_id, **_owner_params(user)},
+    )
     if not rows:
         raise NotFoundError("query_not_found", f"No query with id {query_log_id}.")
     return rows[0]

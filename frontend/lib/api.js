@@ -18,6 +18,10 @@
 // client; non-localhost deploys set the build arg.
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+// Auth token access lives in lib/auth.js (NIT 10: ALL imports at the top of
+// the module — the mid-file import was a review finding).
+import { getAccessToken, getRefreshToken } from "./auth";
+
 export class ApiError extends Error {
   constructor(code, message, details, status) {
     super(message);
@@ -28,13 +32,73 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, options) {
+// ONE silent refresh per burst: concurrent 401s share a single refresh call
+// (single-flight) — N parallel requests failing at once must not fire N
+// refresh attempts. Cleared in `finally` so the next 401 can retry again.
+let refreshingPromise = null;
+
+function setStoredTokens(access, refresh) {
+  localStorage.setItem("papertrail_access", access);
+  localStorage.setItem("papertrail_refresh", refresh);
+}
+
+export function clearStoredTokens() {
+  localStorage.removeItem("papertrail_access");
+  localStorage.removeItem("papertrail_refresh");
+}
+
+export async function refreshAccessToken() {
+  const refreshToken = localStorage.getItem("papertrail_refresh");
+  if (!refreshToken) {
+    throw new ApiError("unauthorized", "Not signed in.", 401);
+  }
+  const response = await fetch(`${API_BASE_URL}/api/auth/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+  });
+  if (!response.ok) {
+    // Refresh failed (revoked family, expiry) → session over: clear local
+    // state; the caller redirects to /login (spec 07: silent refresh, ONE
+    // retry, then redirect).
+    clearStoredTokens();
+    throw new ApiError("unauthorized", "Session expired — sign in again.", 401);
+  }
+  const envelope = await response.json();
+  setStoredTokens(envelope.data.access_token, envelope.data.refresh_token);
+}
+
+async function request(path, options = {}, retried = false) {
+  const headers = { ...(options.headers || {}) };
+  const token = getAccessToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
   let response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, options);
+    response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
   } catch {
     // fetch only rejects on network-level failures (backend down, CORS block)
     throw new ApiError("network_error", "Cannot reach the PaperTrail API.", null, 0);
+  }
+
+  // M1A token policy (spec 07): a 401 gets ONE silent refresh + one retry —
+  // except on /api/auth/* itself (a failed login must stay a failed login,
+  // and refreshing with a login's own credentials makes no sense).
+  if (
+    response.status === 401 &&
+    !retried &&
+    !path.startsWith("/api/auth/") &&
+    getRefreshToken()
+  ) {
+    if (!refreshingPromise) {
+      refreshingPromise = refreshAccessToken().finally(() => {
+        refreshingPromise = null;
+      });
+    }
+    await refreshingPromise;
+    return request(path, options, true);
   }
 
   let body = null;
@@ -45,6 +109,11 @@ async function request(path, options) {
   }
 
   if (!response.ok) {
+    // Session exhausted (refresh failed or no refresh token) → hard redirect.
+    if (response.status === 401 && typeof window !== "undefined") {
+      clearStoredTokens();
+      window.location.assign("/login");
+    }
     const errorBody = body && body.status === "error" ? body : {};
     throw new ApiError(
       errorBody.code || `http_${response.status}`,
@@ -74,6 +143,13 @@ export const api = {
     });
   },
 };
+
+// Re-exported so callers have ONE import surface for the auth tokens
+// (the implementation lives in lib/auth.js — M1A). refreshAccessToken above
+// is ALSO consumed by lib/sse.js (review BLOCKER 1): the SSE reader needs
+// the same 401 → one silent refresh → retry policy, and reusing THIS module
+// keeps the token policy in one place.
+export { getAccessToken, getRefreshToken };
 
 // Small named helpers for the endpoints the library screen needs, so call
 // sites read like intent instead of URL strings.

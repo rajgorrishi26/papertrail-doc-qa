@@ -181,6 +181,7 @@ Extension: `CREATE EXTENSION IF NOT EXISTS vector;`
 | Column | Type | Notes |
 |---|---|---|
 | eval_run_id | bigint identity PK | |
+| owner_id | bigint NULL FK → users | NULL = pre-auth run (visible to admins only — no backfill, no magic data rewriting) |
 | question | text | the suite question that was asked |
 | expected_answer | text | ground truth the harness grades against |
 | actual_answer | text NULL | what the system answered (NULL = failed run) |
@@ -207,7 +208,7 @@ Extension: `CREATE EXTENSION IF NOT EXISTS vector;`
 | email | text | login identity, UNIQUE (among non-deleted rows) |
 | password_hash | text | bcrypt hash — the plain password is never stored |
 | full_name | text nullable | display name |
-| role | text | `admin` / `member` |
+| role | text | `admin` / `user` (M1A: default 'user', CHECK-constrained; the FIRST registered user becomes admin — an application rule, no seeded credentials) |
 | is_active | bool | deactivated users cannot log in; their tokens stop refreshing |
 | created_at / updated_at / deleted_at | timestamptz | mandatory trio |
 

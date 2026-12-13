@@ -3,9 +3,11 @@
 Fail-fast rule: if a REQUIRED variable is missing, the app refuses to start
 here — with a clear message — instead of misbehaving later at request time.
 
-Optional values (OpenRouter models, auth) are empty for now; their milestones
-(M1A, M3) validate them when they start using them.
+Optional values have guarded defaults; their milestones validate them when
+they start using them.
 """
+
+import secrets
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -41,23 +43,23 @@ class Settings(BaseSettings):
     ZAI_CHAT_MODEL: str = ""
     CHAT_PROVIDER: str = "openrouter"   # openrouter | zai (explicit selection, no auto-detect)
 
-    # --- Auth (used from M1A) ---
-    JWT_SECRET: str = "dev-only-change-me"
-    ACCESS_TOKEN_MINUTES: int = 15
-    REFRESH_TOKEN_DAYS: int = 30
-    ADMIN_EMAIL: str = ""
-    ADMIN_PASSWORD: str = ""
+    # --- Auth (M1A) ---
+    # JWT_SECRET: a RANDOM default is generated per process so a forgotten
+    # .env never ships a static secret — but tokens then die on every
+    # restart, so SET THIS IN .ENV for stable sessions (noted in .env.example).
+    JWT_SECRET: str = secrets.token_urlsafe(48)
+    JWT_EXPIRE_MINUTES: int = 30       # access-token lifetime (M1A decision)
+    REFRESH_EXPIRE_DAYS: int = 14      # refresh-token lifetime (M1A decision)
 
     # --- Limits & thresholds (free-tier friendliness, spec NFR1) ---
     RATE_LIMIT_RPM: int = 15        # max OpenRouter requests per minute
     MAX_UPLOAD_MB: int = 100
-    # WHY ge=1: Postgres reads statement_timeout=0 as UNLIMITED — a 0 here
-    # would silently reopen the pg_sleep DoS hole the timeout exists to close.
-    QA_SQL_TIMEOUT_SECONDS: int = Field(default=5, ge=1)
     # Statement timeout for LLM-generated SQL (M3-F2). WHY: generated SQL is
     # untrusted input — a validator-clean pg_sleep()/cartesian JOIN must not
     # hang a worker thread; the role (V6) stops exfiltration, this stops hangs.
-    QA_SQL_TIMEOUT_SECONDS: int = 5
+    # WHY ge=1: Postgres reads statement_timeout=0 as UNLIMITED — a 0 here
+    # would silently reopen the pg_sleep DoS hole the timeout exists to close.
+    QA_SQL_TIMEOUT_SECONDS: int = Field(default=5, ge=1)
 
 
 # One shared instance — imported everywhere (app.core.config.settings)

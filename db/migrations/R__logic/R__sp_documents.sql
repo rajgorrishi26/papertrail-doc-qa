@@ -24,6 +24,11 @@
 --     p_document_id stays NULL and p_existing_document_id/p_existing_filename
 --     report the blocking document, which the service maps to the spec-04
 --     409 body.
+--   * OWNER-SCOPED (review SF6): the re-check matches the CALLER's own
+--     documents only — two owners may legitimately hold identical bytes
+--     (blocking user B with a 409 naming user A's file would be cross-user
+--     disclosure). The advisory lock still serializes the hash globally, so
+--     the two owners' uploads can't interleave the same-version inserts.
 --
 -- INOUT p_document_id: Postgres procedures cannot RETURN a value, so the
 -- new id travels back through the INOUT parameter. The caller passes NULL
@@ -57,6 +62,7 @@ BEGIN
     JOIN documents d ON d.document_id = dv.document_id
     WHERE dv.file_hash = p_file_hash
       AND d.deleted_at IS NULL
+      AND d.owner_id = p_owner_id   -- duplicate guard is OWNER-SCOPED (review SF6)
     LIMIT 1;
 
     IF p_existing_document_id IS NOT NULL THEN

@@ -25,7 +25,17 @@
 -- p_query_embedding arrives as TEXT (pgvector's own literal form,
 -- "[0.1,0.2,...]") because the gateway ships params as JSON/text — the
 -- explicit ::vector(2048) parse is part of the index-matching expression.
+-- p_query_embedding arrives as TEXT (pgvector's own literal form,
+-- "[0.1,0.2,...]") because the gateway ships params as JSON/text — the
+-- explicit ::vector(2048) parse is part of the index-matching expression.
+-- OWNER-SCOPED (M1A, review BLOCKER 3): spec 06 "Ownership first" — a
+-- question must never retrieve another user's chunk CONTENT. DROP-first:
+-- the M1A addendum changed the SIGNATURE.
+DROP FUNCTION IF EXISTS fn_chunks_vector_search(text, integer);
+
 CREATE OR REPLACE FUNCTION fn_chunks_vector_search(
+    p_owner_id        bigint,
+    p_is_admin        boolean,
     p_query_embedding text,
     p_limit           integer
 )
@@ -61,6 +71,7 @@ AS $$
       AND d.deleted_at IS NULL
       AND c.version_no = d.current_version
       AND c.embedding IS NOT NULL          -- unembedded chunks are invisible (spec 06)
+      AND (p_is_admin OR d.owner_id = p_owner_id)   -- ownership pattern (BLOCKER 3)
     ORDER BY (c.embedding::halfvec(2048))
          <=> ((p_query_embedding::text)::vector(2048))::halfvec(2048),
              c.chunk_id
@@ -80,9 +91,16 @@ $$;
 --     for to_tsquery safety.
 -- Same shape/provenance as before; the tier choice is invisible to callers.
 -- plpgsql (not LANGUAGE sql) so tier 2 is only evaluated on a tier-1 miss.
+-- OWNER-SCOPED in BOTH tiers (review BLOCKER 3): the ownership pattern via
+-- the documents join — user A's chunks never reach user B's evidence.
+-- DROP-first: the M1A addendum changed the SIGNATURE.
+DROP FUNCTION IF EXISTS fn_chunks_keyword_search(text, integer);
+
 CREATE OR REPLACE FUNCTION fn_chunks_keyword_search(
-    p_query text,
-    p_limit integer
+    p_owner_id bigint,
+    p_is_admin boolean,
+    p_query    text,
+    p_limit    integer
 )
 RETURNS TABLE (
     chunk_id    bigint,
@@ -118,6 +136,7 @@ BEGIN
           AND d.deleted_at IS NULL
           AND c.version_no = d.current_version
           AND c.tsv @@ websearch_to_tsquery('english', p_query)
+          AND (p_is_admin OR d.owner_id = p_owner_id)   -- ownership pattern
         ORDER BY ts_rank(c.tsv, websearch_to_tsquery('english', p_query)) DESC,
                  c.chunk_id
         LIMIT p_limit;
@@ -157,6 +176,7 @@ BEGIN
               AND d.deleted_at IS NULL
               AND c.version_no = d.current_version
               AND c.tsv @@ tsq.q
+              AND (p_is_admin OR d.owner_id = p_owner_id)   -- ownership pattern
         )
         SELECT
             s.chunk_id,

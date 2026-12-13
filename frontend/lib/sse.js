@@ -11,15 +11,33 @@
 // `error` replacing deltas before done; done is ALWAYS the last event.
 // Abortable via AbortController (the chat's stop button).
 
-import { API_BASE_URL } from "./api";
+import { API_BASE_URL, refreshAccessToken } from "./api";
+import { getAccessToken } from "./auth";
 
-export async function streamSse(path, body, onEvent, { signal } = {}) {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+// Attach the JWT like every other call (review BLOCKER 1) — a signed-in ask
+// without the header is a guaranteed 401.
+async function postWithAuth(path, body, signal) {
+  return fetch(`${API_BASE_URL}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${getAccessToken()}`,
+    },
     body: JSON.stringify(body),
     signal,
   });
+}
+
+export async function streamSse(path, body, onEvent, { signal } = {}) {
+  let response = await postWithAuth(path, body, signal);
+
+  // Same ONE-silent-refresh policy as api.request (review BLOCKER 1): an
+  // expired access token with a live refresh token recovers transparently;
+  // a failed refresh surfaces the real envelope message.
+  if (response.status === 401) {
+    await refreshAccessToken();
+    response = await postWithAuth(path, body, signal);
+  }
 
   // Non-SSE failure (404/409/500 envelopes arrive as JSON before any events).
   if (!response.ok) {
@@ -64,4 +82,8 @@ export async function streamSse(path, body, onEvent, { signal } = {}) {
       }
     }
   }
+
+  // The stream ended without the fetch throwing — any session failure AFTER
+  // events started flows through the error event in the contract; nothing
+  // extra to handle here.
 }

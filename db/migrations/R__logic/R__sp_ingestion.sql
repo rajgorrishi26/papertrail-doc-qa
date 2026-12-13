@@ -388,8 +388,17 @@ $$;
 -- procedure), or 'processing' with an EXPIRED lease (the stuck-unit recovery
 -- path, spec 09). Live-lease 'processing' rows are EXCLUDED — the route
 -- turns their presence into a 409 (spec 04: document currently processing).
+-- OWNER-SCOPED (M1A, ownership pattern — see fn_documents_list); the join to
+-- documents carries the check so foreign documents yield NO rows.
+-- DROP-first: the M1A addendum changed the SIGNATURE (owner params added).
 -- ----------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_ingestion_retryable_units(p_document_id bigint)
+DROP FUNCTION IF EXISTS fn_ingestion_retryable_units(p_document_id bigint);
+
+CREATE OR REPLACE FUNCTION fn_ingestion_retryable_units(
+    p_document_id bigint,
+    p_owner_id    bigint,
+    p_is_admin    boolean
+)
 RETURNS TABLE (
     unit_key      integer,
     status        text,
@@ -411,6 +420,7 @@ AS $$
       AND iu.unit_type   = 'page'
       AND iu.deleted_at IS NULL
       AND d.deleted_at  IS NULL
+      AND (p_is_admin OR d.owner_id = p_owner_id)   -- ownership pattern
       AND (iu.status IN ('pending', 'failed')
            OR (iu.status = 'processing'
                AND iu.started_at < now() - interval '15 minutes'));
@@ -584,7 +594,10 @@ END;
 $$;
 
 -- ----------------------------------------------------------------------------
--- MANUAL retry (spec 04 POST /documents/{id}/retry + spec 09 recovery note).
+-- MANUAL retry (spec 04 POST /documents/{id}/retry + spec 09 recovery note),
+-- OWNER-SCOPED (M1A): the UPDATE joins documents and enforces the ownership
+-- pattern — a foreign document's units match NOTHING (0 requeued, card
+-- untouched), and an unknown/foreign id is indistinguishable from empty.
 --
 -- What flips to 'pending':
 --   * 'failed' units — with attempts RESET TO 0. WHY: the 3-attempt cap
@@ -599,9 +612,14 @@ $$;
 -- pages are never re-run).
 -- The document card flips to 'processing' when anything was requeued so the
 -- UI shows live progress immediately.
--- ----------------------------------------------------------------------------
+--
+-- DROP-first: the M1A addendum changed the SIGNATURE (owner params added).
+DROP PROCEDURE IF EXISTS sp_ingestion_retry_document(bigint);
+
 CREATE OR REPLACE PROCEDURE sp_ingestion_retry_document(
     p_document_id bigint,
+    p_owner_id    bigint,
+    p_is_admin    boolean,
     INOUT p_requeued integer DEFAULT 0
 )
 LANGUAGE plpgsql
@@ -612,9 +630,10 @@ BEGIN
     SELECT current_version INTO v_version
       FROM documents
      WHERE document_id = p_document_id
-       AND deleted_at IS NULL;
+       AND deleted_at IS NULL
+       AND (p_is_admin OR owner_id = p_owner_id);   -- ownership pattern
     IF v_version IS NULL THEN
-        RETURN;   -- unknown/soft-deleted document → nothing to retry
+        RETURN;   -- unknown, soft-deleted, or FOREIGN document → nothing to retry
     END IF;
 
     WITH requeued AS (
