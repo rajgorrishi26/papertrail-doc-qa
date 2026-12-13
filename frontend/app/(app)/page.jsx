@@ -47,8 +47,9 @@ export default function LibraryPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-5 py-5">
-      <div className="mb-3.5 flex items-center justify-between">
-        <h1 className="text-base font-semibold">Documents</h1>
+      <div className="mb-4 flex items-center justify-between">
+        {/* Typography hierarchy (polish pass): the page title leads. */}
+        <h1 className="text-[20px] font-semibold">Documents</h1>
         <span className="num text-[13px] text-[#9aa7b5]">
           {loaded
             ? `${documents.length}${needsAttention ? ` · ${needsAttention} need attention` : ""}`

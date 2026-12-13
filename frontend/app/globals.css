@@ -36,11 +36,38 @@ body {
   transition: background 0.15s, border-color 0.15s;
 }
 .btn:hover { background: #2a3441; border-color: #4a5563; }
+.btn:active { transform: scale(0.98); }   /* press state (polish pass) */
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .btn.sm { font-size: 13px; padding: 6px 14px; }
+.btn.icon { padding: 0; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; }
 .btn.primary { background: #f5b84c; border-color: #f5b84c; color: #1a1408; font-weight: 600; }
 .btn.primary:hover { background: #ffc95e; }
 .btn.primary:disabled { background: #3a3a30; color: #8a8570; border-color: #4a4a3a; cursor: not-allowed; }
+
+/* Layered dark elevation (polish pass): subtle depth without gradients —
+   a tight contact shadow plus a soft ambient one. */
+.shadow-card { box-shadow: 0 1px 2px #00000066, 0 6px 18px #00000040; }
+
+/* Row hover slide accent (polish pass): 2px amber inner edge on hover. */
+.row-lift { transition: background 0.15s, box-shadow 0.15s; }
+.row-lift:hover { background: #1e2630; box-shadow: inset 2px 0 0 #f5b84c; }
+
+/* Upload hero (polish pass): the dashed border pulses amber while hovered. */
+@keyframes dash-pulse {
+  0%, 100% { border-color: #3a4450; }
+  50% { border-color: #f5b84c; }
+}
+.upload-hero:hover { animation: dash-pulse 1.2s ease-in-out infinite; }
+.upload-hero:hover .icon { stroke: #f5b84c; }
+
+/* Muted small-caps section labels (typography hierarchy, polish pass). */
+.section-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9aa7b5;
+}
 
 /* Tinted badge pills — visible at a glance, never tiny dots (v3). */
 .badge {
@@ -59,12 +86,13 @@ body {
 /* rate_limited = a PAUSE, never an error (budget breaker M3-F2.6). */
 .b-rate_limited { background: #2a2413; color: #d4a72c; border: 1px solid #5a4a1a; }
 
-/* Citation chips (Screen 2) — clickable, amber tint per the mockup. */
+/* Citation chips (Screen 2) — SOLID amber pills (polish pass), hover glow.
+   A '|' inside a value cannot break these (values are escaped server-side). */
 .cite {
   display: inline-block;
-  background: #f5b84c1c;
-  color: #f5b84c;
-  border: 1px solid #f5b84c55;
+  background: #f5b84c;
+  color: #1a1408;
+  border: 1px solid #f5b84c;
   font-size: 12px;
   font-weight: 600;
   padding: 2px 10px;
@@ -72,9 +100,9 @@ body {
   margin: 2px 2px;
   cursor: pointer;
   font-variant-numeric: tabular-nums;
-  transition: background 0.15s;
+  transition: background 0.15s, box-shadow 0.15s;
 }
-.cite:hover { background: #f5b84c33; }
+.cite:hover { background: #ffc95e; box-shadow: 0 0 0 3px #f5b84c40; }
 
 /* Highlight flash (PDF viewer overlay): visible on cite, fades out. */
 @keyframes cite-flash {

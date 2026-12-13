@@ -1,20 +1,22 @@
 "use client";
-// One library row (spec 07 Screen 1 + design language v3): rounded row card,
-// hover lift, badge pills, inline flags, actions. Details expand below the
-// row as a second row (list, not card grid).
+// One library row (spec 07 Screen 1 + design language v3 + polish pass):
+// rounded row card with layered elevation, hover slide accent (2px amber
+// inner edge), badge pills, and COMPACT icon actions (lucide-style inline
+// SVGs with title tooltips) so the actions column always fits the card.
+// Details expand below the row as a second row (list, not card grid).
 //
 // HARD UI INVARIANT (visual QA, spec 09): nothing overlaps; text either fits
 // or truncates with ellipsis; buttons never wrap — enforced by construction:
 // min-height rows (grow, never clip), min-width:0 + truncate on the filename
 // only, nowrap on the button primitive, auto-width actions column, and the
-// rows container scrolls horizontally below the grid minimums.
+// list scrolls horizontally below the grid minimums (never overlap).
 
 import Link from "next/link";
 import { useState } from "react";
 import StatusChip from "./StatusChip";
 import DocumentDetails from "./DocumentDetails";
 
-// Inline stroke icon (v3: no emoji) — the document glyph from the mockup.
+// Inline stroke icons (v3: no emoji) — lucide-style paths, 16px.
 function FileIcon() {
   return (
     <svg viewBox="0 0 24 24" className="icon shrink-0 text-[#9aa7b5]" aria-hidden="true">
@@ -24,13 +26,42 @@ function FileIcon() {
   );
 }
 
-// Warning triangle (lucide-style) — warnings are visible, never silent.
 function WarnIcon() {
   return (
     <svg viewBox="0 0 24 24" className="icon shrink-0" aria-hidden="true">
       <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
       <path d="M12 9v4" />
       <path d="M12 17h.01" />
+    </svg>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="icon" aria-hidden="true">
+      <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+    </svg>
+  );
+}
+
+function RetryIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="icon" aria-hidden="true">
+      <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+      <path d="M21 3v5h-5" />
+    </svg>
+  );
+}
+
+function ChevronIcon({ open }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="icon transition-transform"
+      style={{ transform: open ? "rotate(180deg)" : "none" }}
+      aria-hidden="true"
+    >
+      <path d="m6 9 6 6 6-6" />
     </svg>
   );
 }
@@ -62,7 +93,7 @@ export default function DocumentCard({ document: doc, onRetry, retrying, version
   return (
     <div>
       <div
-        className="grid min-h-[56px] items-center gap-3.5 rounded-[10px] border border-[#2a3340] bg-[#1a2029] px-4 py-2 text-[14px] transition-colors hover:bg-[#1e2630]"
+        className="row-lift shadow-card grid min-h-[56px] items-center gap-3.5 rounded-[10px] border border-[#2a3340] bg-[#1a2029] px-4 py-2 text-[14px]"
         style={{ gridTemplateColumns: "28px minmax(180px, 1.6fr) 170px 150px minmax(120px, 1fr) auto" }}
       >
         <FileIcon />
@@ -92,7 +123,7 @@ export default function DocumentCard({ document: doc, onRetry, retrying, version
         <span className="num text-[13px]">
           {hasWarnings && (
             <span className="text-[#fbbf24]">
-              <WarnIcon /> {doc.warning_count} warning{doc.warning_count === 1 ? "" : "s"}
+              <WarnIcon /> {doc.warning_count}
             </span>
           )}
           {hasWarnings && hasFailedPages && <span className="text-[#9aa7b5]"> · </span>}
@@ -100,33 +131,34 @@ export default function DocumentCard({ document: doc, onRetry, retrying, version
           {!hasWarnings && !hasFailedPages && <span className="text-[#9aa7b5]">—</span>}
         </span>
 
+        {/* Actions: ONE labeled primary + COMPACT icon buttons (tooltips via
+            title) — the column fits the card, the horizontal scrollbar the
+            user saw is gone (text buttons made it overflow). */}
         <span className="flex justify-end gap-2">
-          {/* The Q&A workspace route EXISTS (M5) — real navigation now. */}
-          <Link href={`/qa/${doc.id}`} className="btn sm">
+          <Link href={`/qa/${doc.id}`} className="btn sm primary">
             Open Q&amp;A
           </Link>
-          {/* Version update flow is a later M2 item — roadmap placeholder. */}
-          <button type="button" className="btn sm" disabled title="Version update — arrives with the update flow">
-            Update
+          <button type="button" className="btn icon" disabled title="Version update — arrives with the update flow">
+            <PencilIcon />
           </button>
           {hasFailedPages && (
-            // RETRY IS LIVE (M2): POST /api/documents/{id}/retry re-enqueues
-            // failed/stuck/pending units and dispatches page jobs.
             <button
               type="button"
-              className="btn sm"
+              className="btn icon"
               onClick={handleRetry}
               disabled={retrying}
+              title={retrying ? "Retrying failed pages…" : "Retry failed pages"}
             >
-              {retrying ? "Retrying…" : "Retry failed"}
+              <RetryIcon />
             </button>
           )}
           <button
             type="button"
-            className="btn sm"
+            className="btn icon"
             onClick={() => setDetailsOpen((open) => !open)}
+            title={detailsOpen ? "Hide details" : "Details"}
           >
-            {detailsOpen ? "Hide" : "Details"}
+            <ChevronIcon open={detailsOpen} />
           </button>
         </span>
       </div>

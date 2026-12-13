@@ -47,9 +47,11 @@ export default function UploadZone({ onUploaded }) {
 
   return (
     <div>
+      {/* Upload HERO (polish pass): larger, icon-centered, dashed border
+          pulses amber on hover (see .upload-hero in globals.css). */}
       <div
-        className={`mb-4 rounded-[10px] border-2 border-dashed p-5 text-center text-sm text-[#9aa7b5] bg-[#161b22] transition-colors ${
-          dragOver ? "border-[#f5b84c]" : "border-[#3a4450] hover:border-[#f5b84c]"
+        className={`upload-hero mb-4 rounded-[10px] border-2 border-dashed bg-[#161b22] p-7 text-center transition-colors ${
+          dragOver ? "border-[#f5b84c]" : "border-[#3a4450]"
         }`}
         onDragOver={(event) => {
           event.preventDefault();   // without this the browser navigates to the file
@@ -62,16 +64,29 @@ export default function UploadZone({ onUploaded }) {
           upload(event.dataTransfer.files && event.dataTransfer.files[0]);
         }}
       >
-        Drag PDFs here or{" "}
-        <button
-          type="button"
-          className="font-semibold text-[#f5b84c] hover:underline"
-          onClick={() => inputRef.current && inputRef.current.click()}
-          disabled={busy}
+        <svg
+          viewBox="0 0 24 24"
+          className="icon mx-auto mb-2"
+          style={{ width: 26, height: 26 }}
+          aria-hidden="true"
         >
-          browse
-        </button>
-        {" "}— duplicates are detected automatically
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <path d="M14 2v6h6" />
+        </svg>
+        <p className="text-[15px] text-[#e8eef5]">
+          Drag &amp; drop a PDF here, or{" "}
+          <button
+            type="button"
+            className="font-semibold text-[#f5b84c] hover:underline"
+            onClick={() => inputRef.current && inputRef.current.click()}
+            disabled={busy}
+          >
+            browse your files
+          </button>
+        </p>
+        <p className="mt-1 text-xs text-[#9aa7b5]">
+          Duplicates are detected automatically — every page gets its own checkpoint.
+        </p>
         <input
           ref={inputRef}
           type="file"

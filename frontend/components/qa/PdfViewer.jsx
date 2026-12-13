@@ -75,6 +75,21 @@ export default function PdfViewer({ documentId, highlight }) {
     setJumpDraft("");
   }
 
+  // BUG 1 fix: the input CLAMPS ON CHANGE (typing 9 on a 2-page doc shows 2
+  // immediately, not just after Go) — the pill always displays a real page.
+  function onJumpChange(event) {
+    const raw = event.target.value;
+    setJumpDraft(raw);
+    const target = parseInt(raw, 10);
+    if (!Number.isNaN(target) && target >= 1) {
+      setPageNumber(Math.min(target, pageCount ?? target));
+    }
+  }
+  // Keep the pill in sync with external page moves (citation jumps, prev/next).
+  useEffect(() => {
+    setJumpDraft(String(pageNumber));
+  }, [pageNumber]);
+
   const fileUrl = effectiveDocumentId
     ? `${API_BASE_URL}/api/documents/${effectiveDocumentId}/file`
     : null;
@@ -101,46 +116,50 @@ export default function PdfViewer({ documentId, highlight }) {
 
   return (
     <div className="flex h-full flex-col border-l border-[#2a3340] bg-[#161b22]">
-      {/* Viewer bar: prev / indicator / jump-to-page input / next (spec 07). */}
-      <div className="num flex items-center justify-between border-b border-[#2a3340] px-4 py-2.5 text-[13px] text-[#9aa7b5]">
+      {/* Viewer bar (BUG 1 restyle): the page jump is a designed pill —
+          icon chevrons + "Page [n] of {total}", clamped on change. */}
+      <div className="flex items-center justify-between border-b border-[#2a3340] px-4 py-2.5 text-[13px] text-[#9aa7b5]">
         <span>
           {effectiveDocumentId ? `Document #${effectiveDocumentId}` : "No document selected"}
         </span>
-        <span className="flex items-center gap-2">
+        <span className="flex items-center gap-1.5 rounded-full border border-[#3a4450] bg-[#12161c] px-2.5 py-1">
           <button
             type="button"
-            className="btn sm"
+            className="btn icon"
+            style={{ width: 28, height: 28 }}
             onClick={() => setPageNumber((page) => Math.max(1, page - 1))}
             disabled={!pageCount || pageNumber <= 1}
+            title="Previous page"
           >
-            Prev
+            <svg viewBox="0 0 24 24" className="icon" aria-hidden="true">
+              <path d="m15 18-6-6 6-6" />
+            </svg>
           </button>
-          <span>
-            {pageNumber}
-            {pageCount ? ` / ${pageCount}` : ""}
+          <span className="flex items-center gap-1">
+            Page
+            <input
+              type="number"
+              min={1}
+              max={pageCount ?? undefined}
+              className="input num w-12 px-1.5 py-0.5 text-center text-xs"
+              value={jumpDraft}
+              onChange={onJumpChange}
+              onBlur={() => setJumpDraft(String(pageNumber))}
+              title="Jump to page"
+            />
+            <span>of {pageCount ?? "?"}</span>
           </span>
-          <input
-            type="number"
-            min={1}
-            max={pageCount ?? undefined}
-            className="input num w-16 px-2 py-1 text-xs"
-            placeholder="page"
-            value={jumpDraft}
-            onChange={(event) => setJumpDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") applyJump();
-            }}
-          />
-          <button type="button" className="btn sm" onClick={applyJump} disabled={!pageCount}>
-            Go
-          </button>
           <button
             type="button"
-            className="btn sm"
+            className="btn icon"
+            style={{ width: 28, height: 28 }}
             onClick={() => setPageNumber((page) => Math.min(pageCount ?? 1, page + 1))}
             disabled={!pageCount || pageNumber >= pageCount}
+            title="Next page"
           >
-            Next
+            <svg viewBox="0 0 24 24" className="icon" aria-hidden="true">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
           </button>
         </span>
       </div>

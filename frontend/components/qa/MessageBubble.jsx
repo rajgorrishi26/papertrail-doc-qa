@@ -7,10 +7,9 @@ import { parseCitations } from "../../lib/citations";
 
 export default function MessageBubble({ turn, onCite }) {
   if (turn.role === "user") {
+    // Amber-tinted, right-aligned (polish pass) — the user's own words.
     return (
-      <div
-        className="self-end max-w-[88%] rounded-[12px_12px_3px_12px] border border-[#1f6feb] bg-[#1f6feb33] px-4 py-2.5 text-[14.5px]"
-      >
+      <div className="self-end max-w-[88%] rounded-[12px_12px_3px_12px] border border-[#5a4a1a] bg-[#f5b84c1c] px-4 py-2.5 text-[14.5px]">
         {turn.text}
       </div>
     );

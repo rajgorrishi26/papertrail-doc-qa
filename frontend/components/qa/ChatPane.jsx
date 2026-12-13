@@ -1,8 +1,8 @@
 "use client";
-// Chat pane (spec 07 Screen 2 left side): route badge + degraded flag, the
-// message list, the evidence panel of the latest turn, and the input row
-// (send while idle / stop while streaming). State lives in useQueryStream —
-// this component renders from props + one local input field.
+// Chat pane (spec 07 Screen 2 left side, polish pass): route badge + degraded
+// flag, the message list with the COLLAPSIBLE evidence panel of the latest
+// turn, and the input row (send while idle / stop while streaming). State
+// lives in useQueryStream — this component renders from props + local input.
 
 import { useState } from "react";
 import EvidencePanel from "./EvidencePanel";
@@ -10,6 +10,10 @@ import MessageBubble from "./MessageBubble";
 
 export default function ChatPane({ messages, streaming, degraded, onAsk, onStop, onCite }) {
   const [draft, setDraft] = useState("");
+  // Evidence section open/closed — persists across turns in one session
+  // (collapsible per the polish pass; default open so the "looking at…"
+  // state stays visible on first use).
+  const [evidenceOpen, setEvidenceOpen] = useState(true);
 
   const latestAssistant = [...messages].reverse().find((turn) => turn.role === "assistant");
 
@@ -40,8 +44,8 @@ export default function ChatPane({ messages, streaming, degraded, onAsk, onStop,
         )}
       </div>
 
-      {/* Messages + evidence: scrollable body; evidence of the latest turn
-          sits above the newest bubble ("looking at…" per spec 07). */}
+      {/* Messages + evidence: scrollable body; the collapsible evidence panel
+          belongs to the latest assistant turn only. */}
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
         {messages.length === 0 && (
           <p className="text-sm text-[#9aa7b5]">
@@ -50,9 +54,13 @@ export default function ChatPane({ messages, streaming, degraded, onAsk, onStop,
         )}
         {messages.map((turn, index) => (
           <div key={turn.id} className="flex flex-col gap-3">
-            {/* Evidence panel belongs to the latest assistant turn only. */}
             {turn.role === "assistant" && index === messages.length - 1 && (
-              <EvidencePanel evidence={turn.evidence} onCite={onCite} />
+              <EvidencePanel
+                evidence={turn.evidence}
+                onCite={onCite}
+                open={evidenceOpen}
+                onToggle={() => setEvidenceOpen((open) => !open)}
+              />
             )}
             <MessageBubble turn={turn} onCite={onCite} />
           </div>

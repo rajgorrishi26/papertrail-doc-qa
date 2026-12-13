@@ -25,7 +25,8 @@ const WARNING_KIND_LABELS = {
 };
 
 function SectionLabel({ children }) {
-  return <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#9aa7b5]">{children}</p>;
+  // Muted small-caps label (typography hierarchy, polish pass).
+  return <p className="section-label mb-1">{children}</p>;
 }
 
 export default function DocumentDetails({ documentId, version = 0 }) {

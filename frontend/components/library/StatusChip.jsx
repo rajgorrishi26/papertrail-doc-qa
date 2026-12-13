@@ -17,7 +17,9 @@ const STATUS_LABELS = {
   failed: "Failed",
   queued: "Queued",
   processing: "Processing",   // gains "x/y" while total pages are known
-  rate_limited: "Rate limited (auto-resumes)",
+  // NO auto-resume (beat removed, commit 62a3660) — the user's manual Retry
+  // is the kick; the badge says so plainly.
+  rate_limited: "Rate limited — paused (manual resume)",
 };
 
 export default function StatusChip({ document: doc }) {
