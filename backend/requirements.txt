@@ -22,8 +22,20 @@ redis>=6.1,<7
 # Settings loaded from environment / .env (see app/core/config.py)
 pydantic-settings>=2.4
 
+# Auth (M1A): JWT access tokens + bcrypt password hashing.
+# PyJWT: HS256 encode/decode of the short-lived access tokens.
+# passlib[bcrypt]: the bcrypt implementation (hash/verify) — passlib wraps
+# the bcrypt library with version-safety handling that bcrypt alone lacks.
+PyJWT>=2.8,<3
+passlib[bcrypt]>=1.7,<2
+
 # File-upload parsing (used from M1: PDF uploads)
 python-multipart>=0.0.9
+
+# Lightweight PDF page counting on upload (spec 04: detect page count).
+# Deliberately NOT Docling — extraction stays in the worker; the API only
+# needs "how many pages" to create the per-page ingestion units.
+pypdf>=4
 
 # HTTP client for OpenRouter calls (used from M3: chat/embeddings/reranker)
 httpx>=0.27
@@ -31,3 +43,9 @@ httpx>=0.27
 # PDF understanding engine — extraction, tables, OCR (M1)
 # Heavy (pulls PyTorch). Installed now so the image builds once.
 docling>=2.15
+
+# Docling's layout model loader (AutoImageProcessor) is incompatible with
+# transformers 5.x (auto classes were reorganized in the v5 major release).
+# Left unpinned, docling pulled 5.27.1 at build time and the worker crashed
+# on import — this pin keeps the container on docling's supported 4.x line.
+transformers>=4.46,<5

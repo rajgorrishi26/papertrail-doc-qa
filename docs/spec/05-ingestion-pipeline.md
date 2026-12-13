@@ -3,7 +3,7 @@
 ## Stage diagram
 
 ```
-Upload → validate PDF → hash check (SHA-256; duplicate → 409, zero processing) → store file → detect page count
+Upload → validate PDF → hash check (SHA-256; duplicate → 409, zero processing) → count pages (fail fast on corrupt PDF) → store file → register document + per-page units
       → create documents row (status=queued)
       → create ingestion_units: one per page (status=pending)
       → enqueue page jobs to Redis
@@ -20,7 +20,7 @@ Worker, per page job:
        - prose → chunk rows (grouped to ~300–500 tokens, bbox of first block kept)
        - tables → tables + table_cells rows (numeric parsing per cell)
        - figures → figures rows (+ image files under storage/)
-  4. embed chunk contents (OpenRouter embedding model, batched) → update embedding column
+   4. embed chunk contents (OpenRouter embedding model, batched) → update embedding column
   5. cross-page table merge attempt:
        - if a page's last table and next page's first table share header/continuation
          signals → merge into one tables row spanning page_start..page_end
@@ -45,8 +45,9 @@ Worker, per page job:
 
 - All OpenRouter calls go through a token-bucket limiter (RPM/TPM from env config).
 - HTTP 429 or timeout → retryable error → backoff; the page job survives.
+- **Daily-cap circuit breaker (M3-F2.6):** a 429 with `X-RateLimit-Remaining: 0` is NOT retried — the worker pauses the whole document (`status = 'rate_limited'`, a PAUSE never an error), records the 429 on the tripped unit, and leaves remaining units pending. **NO auto-resume (user decision):** the document waits for the user's manual **Retry** (the library button / the retry endpoint) — the only resume path.
 - Vision model is used only when a page is scanned or has figures needing description — this minimizes API usage.
-- Embeddings go through OpenRouter too: all chunks of a page are embedded in ONE batched request, and a page is embedded again only when its content hash actually changed (version-diff reuse).
+- Embeddings go through OpenRouter (`nemotron-3.5-embed-1b:free`): all chunks of a page are embedded in ONE batched request, and a page is embedded again only when its content hash actually changed (version-diff reuse).
 - Per-page token/time usage is accumulated into `documents` (and logged).
 
 ## No-silent-loss rules (mapping to warnings)

@@ -24,7 +24,7 @@ Extension: `CREATE EXTENSION IF NOT EXISTS vector;`
 | storage_path | text | PDF file of the current version |
 | file_hash | text | SHA-256 of current version's bytes (mirrors latest document_versions row) |
 | source | text | `edgar` / `pubtabnet` / `docvqa` / `other` |
-| status | text | `queued` `processing` `ready` `partial` `failed` |
+| status | text | `queued` `processing` `ready` `partial` `failed` `rate_limited` (budget circuit breaker — a PAUSE: pending units resume via the 15-min auto-resume wake; never treated as an error) |
 | total_pages | int | detected after open |
 | current_version | int | latest applied version number, starts at 1; increments on update |
 | tokens_used | int | cumulative LLM tokens (per-run details live in query_logs) |
@@ -145,7 +145,7 @@ Extension: `CREATE EXTENSION IF NOT EXISTS vector;`
 | Column | Type | Notes |
 |---|---|---|
 | query_log_id | bigint identity PK | |
-| owner_id | bigint FK → users (role-prefixed) | who asked this question |
+| owner_id | bigint FK → users (role-prefixed), nullable during M1 pre-auth interim (V5) | who asked this question |
 | question | text | |
 | route | text | `table` `text` `both` `refused` |
 | answer | text | final answer text |
@@ -177,6 +177,20 @@ Extension: `CREATE EXTENSION IF NOT EXISTS vector;`
 | unanswerable | bool | true for traps |
 | created_at / updated_at / deleted_at | timestamptz | mandatory trio |
 
+## eval_runs (M6 — the evaluation harness's point-in-time snapshots)
+| Column | Type | Notes |
+|---|---|---|
+| eval_run_id | bigint identity PK | |
+| owner_id | bigint NULL FK → users | NULL = pre-auth run (visible to admins only — no backfill, no magic data rewriting) |
+| question | text | the suite question that was asked |
+| expected_answer | text | ground truth the harness grades against |
+| actual_answer | text NULL | what the system answered (NULL = failed run) |
+| route | text NULL | table / text / both / refused |
+| tokens_in / tokens_out | int NULL | per-run ledger |
+| latency_ms | int NULL | |
+| match_score | real NULL | 0–1 graded match (M6 badge: ≥0.8 green / ≥0.5 amber / else red) |
+| created_at / updated_at / deleted_at | timestamptz | mandatory trio; soft delete |
+
 ## eval_results
 | Column | Type | Notes |
 |---|---|---|
@@ -194,7 +208,7 @@ Extension: `CREATE EXTENSION IF NOT EXISTS vector;`
 | email | text | login identity, UNIQUE (among non-deleted rows) |
 | password_hash | text | bcrypt hash — the plain password is never stored |
 | full_name | text nullable | display name |
-| role | text | `admin` / `member` |
+| role | text | `admin` / `user` (M1A: default 'user', CHECK-constrained; the FIRST registered user becomes admin — an application rule, no seeded credentials) |
 | is_active | bool | deactivated users cannot log in; their tokens stop refreshing |
 | created_at / updated_at / deleted_at | timestamptz | mandatory trio |
 

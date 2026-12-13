@@ -27,7 +27,7 @@ Rationale and trade-offs live in `ARCHITECTURE.md` (project root, deliverable).
 | Database | Postgres + pgvector (vectors) + tsvector (keyword search) |
 | Data access | psycopg pool + `execute_query(kind, name, params)` gateway — no ORM; Flyway-managed functions/procedures |
 | Extraction | Docling (text, tables, figures, OCR fallback, page+bbox provenance) |
-| AI (all via OpenRouter) | free-tier models: chat + vision (one VL model), embeddings, reranker — model ids in `.env` |
+| AI (all via OpenRouter) | free models verified live: `nvidia/nemotron-3.5-super-vl:free` (chat+vision), `nvidia/nemotron-3.5-embed-1b:free` (embeddings, 2048-dim truncatable → we use 1024), `nvidia/nemotron-3.5-rerank-8b:free` (reranker) |
 | Embeddings | OpenRouter embedding model — batched per page, paced, never re-embedded unless page content changed |
 | Background jobs | Celery + Redis |
 | Frontend | Next.js + Tailwind + PDF.js (react-pdf) |

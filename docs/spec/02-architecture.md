@@ -49,7 +49,7 @@
 
 1. **Router** (rule-based, no LLM): numeric/comparison/aggregation pattern → table path; narrative → text path; low confidence → both.
 2. **Table path:** LLM (OpenRouter) translates the question into a read-only SQL query over a restricted view of `table_cells`; validated (SELECT only, LIMIT enforced) and executed; results carry cell → table → page provenance.
-3. **Text path:** vector top-20 (pgvector) + keyword top-20 (tsvector) → Reciprocal Rank Fusion → **reranker model (OpenRouter)** → keep top 8 chunks.
+3. **Text path:** vector top-20 (pgvector) + keyword top-20 (tsvector) → Reciprocal Rank Fusion → **reranker model (`nemotron-3.5-rerank-8b:free`)** → keep top 8 chunks.
 4. **Context assembly:** evidence items are labeled with their provenance ids.
 5. **Draft:** OpenRouter chat model streams an answer that must cite `[doc, page, table/region]` per claim, strictly from evidence.
 6. **Verification:** each citation is checked against stored evidence (numbers must match cited cells/tables; claims must be supported by the cited chunk). Unverifiable claims are removed.
@@ -87,12 +87,27 @@ One repo, one clone, one `docker compose up`. FE and BE share no code — the HT
 - Business *thinking* (question routing, OpenRouter calls, verification) stays in Python services; the DB owns its *data operations* — including `fn_chunks_search` (vector + keyword search) which lives next to the data it searches.
 - Flyway runs as a one-shot container after Postgres is healthy, before backend/worker start: fresh clone → `docker compose up` → database fully built, zero manual steps.
 
+## Function/SP return contract (JSON — decided)
+
+- Every read function (`fn_*`) returns **exactly one jsonb value**: a JSON **object** for a single entity, a JSON **array** for lists. The gateway unwraps the single jsonb column and hands the caller the parsed dict/list.
+- Every write procedure (`sp_*`) reports its result through a single `INOUT p_result jsonb` parameter (e.g. `{"document_id": 42}` on success, `{"duplicate": true, "existing_document_id": 7, "existing_filename": "a.pdf"}` on conflict) — no exception coupling across the boundary; the service maps the JSON to its typed errors.
+- **Exception:** the `vw_qa_cells` view stays tabular — the text-to-SQL path (spec 06) generates queries against a relational view; that is its purpose. Views are not functions.
+
+## Logging (decided)
+
+- Python `logging` configured in `app/core/logging.py`: format `timestamp LEVEL [module] message`; console handler (visible in `docker compose logs`) + **RotatingFileHandler** writing to `storage/logs/backend.log` (backend) and `storage/logs/worker.log` (worker) — 10 MB per file, 5 backups (the `storage/` volume persists them).
+- Request logging middleware: every API request logs method, path, status code, duration_ms.
+- Worker: every task logs start/finish/duration and the unit it processed; failures log the full error.
+- Level from env (`LOG_LEVEL`, default INFO). Logs are debug evidence — "no silent data loss" extends here: warnings and errors always carry context.
+
 ## Concurrency & scaling notes (feeds ARCHITECTURE.md)
 
 - Ingestion units are per-page jobs on Redis; workers are stateless — run 1 or 8, no code change.
 - Unit claiming is atomic via the queue; no double processing.
 - Query latency is bounded: fixed top-k retrieval, indexed lookups; grows sub-linearly with corpus size (pgvector HNSW/IVFFlat + GIN index).
 - OpenRouter pacing: token-bucket rate limiter in the worker; on HTTP 429 → exponential backoff, job stays alive.
+- **TEMPORARY test chat provider (Z.ai GLM):** `CHAT_PROVIDER=zai` + `ZAI_*` env settings route CHAT calls (draft answers + SQL generation) to Z.ai — same OpenAI-compatible wire shape. Chat only; embeddings stay on OpenRouter/nemotron. Explicit config selection, no auto-detection. Remove when the OpenRouter budget resets; revert = delete the `ZAI_*` config.
+- **Question-embed fallback (ask flow):** when the question-embedding call is rate-limited (429), the text path degrades to keyword-only retrieval (keyword top-8, no RRF) instead of failing the question — weaker but unblocks answering; full dual-path resumes when the budget resets. Other embedding failures still surface.
 
 ## Failure philosophy
 

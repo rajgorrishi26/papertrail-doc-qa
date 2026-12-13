@@ -14,16 +14,24 @@
 name: papertrail
 
 services:
+  # Crash auto-recovery (added after the 2026-12-12 disk-pressure outage):
+  # every long-running service restarts automatically unless YOU stopped it.
+  # The one-shot flyway service is deliberately excluded (it exits by design).
+
   # --- The database: Postgres 17 with the pgvector extension preinstalled ---
   postgres:
     image: pgvector/pgvector:pg17
+    restart: unless-stopped
     env_file: .env
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "5432:5432"                # bridge for pgAdmin on the host (dev convenience)
+      - "5433:5432"   # host 5433 → container 5432.
+                      # WHY 5433: a native Windows PostgreSQL 18 service already
+                      # occupies host port 5432 — connections to 5432 race between
+                      # the two servers. 5433 is unambiguously ours.
     volumes:
       - pgdata:/var/lib/postgresql/data   # data survives `compose down`
     healthcheck:
@@ -48,6 +56,7 @@ services:
   # --- The job queue broker (Celery talks to it; M1 uses it for page jobs) ---
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -59,6 +68,7 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+    restart: unless-stopped
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     env_file: .env
     ports:
@@ -74,11 +84,14 @@ services:
         condition: service_healthy
 
   # --- The background worker. SAME image as backend, different command. ---
+  # --beat embeds the periodic scheduler in this single worker process —
+  # it drives the circuit-breaker auto-resume wake (M3-F2.6, every 15 min).
   worker:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    command: celery -A worker.celery_app worker --loglevel=info
+    restart: unless-stopped
+    command: celery -A worker.celery_app worker --loglevel=info --beat
     env_file: .env
     volumes:
       - ./storage:/app/storage
@@ -91,9 +104,19 @@ services:
 
   # --- The web frontend (Next.js) ---
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        # NEXT_PUBLIC_* vars are BUILD-TIME inlined by Next.js — a compose
+        # runtime env never reaches the browser bundle, so the API URL must
+        # be baked in at build (frontend/Dockerfile ARG → ENV → npm run build).
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+    restart: unless-stopped
     environment:
       BACKEND_URL: http://backend:8000   # server-side calls go through the compose network
+      # Kept for completeness (server components) — the BROWSER bundle gets
+      # its value from the build arg above, not this runtime env.
+      NEXT_PUBLIC_API_URL: http://localhost:8000
     ports:
       - "3000:3000"
     depends_on:

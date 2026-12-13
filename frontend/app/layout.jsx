@@ -1,4 +1,6 @@
-// Root layout — every page inherits this header and dark theme.
+// Root layout — deliberately BARE (M1A): the app chrome moved into the
+// (app) route group's layout (behind the JWT guard), so /login renders
+// with no topbar. Auth flows are client-side from here on.
 import "./globals.css";
 
 export const metadata = {
@@ -9,15 +11,7 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-gray-950 text-gray-100">
-        <header className="flex items-center justify-between border-b border-gray-800 px-6 py-4">
-          <span className="text-lg font-bold">📜 PaperTrail</span>
-          <span className="text-sm text-gray-400">
-            Citation-verified document Q&amp;A
-          </span>
-        </header>
-        <main className="p-6">{children}</main>
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

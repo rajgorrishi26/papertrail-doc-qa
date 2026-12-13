@@ -2,4 +2,149 @@
 @tailwind components;
 @tailwind utilities;
 
-/* PaperTrail base look: dark, calm, readable. Fine-tuning arrives with M4. */
+/* ============================================================
+   PaperTrail base — design language v3 "alive, professional"
+   (spec 07): base 15px, #e8eef5 on #12161c, panels #1a2029,
+   borders #2a3340, radius 10px, ONE solid amber accent #f5b84c
+   for primary actions, tinted badge pills, 150ms transitions.
+   v2's bans stay: no gradients/glassmorphism/emoji.
+   Shared primitives live here so components stay small.
+   ============================================================ */
+
+html {
+  font-size: 15px;
+}
+
+body {
+  background: #12161c;
+  color: #e8eef5;
+  font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+/* Buttons (mockup .btn): every button has a hover shift + 150ms transition;
+   nowrap is part of the primitive — VISUAL-QA INVARIANT: text either fits or
+   truncates with ellipsis, buttons never wrap, nothing ever overlaps. */
+.btn {
+  font-size: 14px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid #3a4450;
+  background: #222a33;
+  color: #e8eef5;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+.btn:hover { background: #2a3441; border-color: #4a5563; }
+.btn:active { transform: scale(0.98); }   /* press state (polish pass) */
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn.sm { font-size: 13px; padding: 6px 14px; }
+.btn.icon { padding: 0; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; }
+.btn.primary { background: #f5b84c; border-color: #f5b84c; color: #1a1408; font-weight: 600; }
+.btn.primary:hover { background: #ffc95e; }
+.btn.primary:disabled { background: #3a3a30; color: #8a8570; border-color: #4a4a3a; cursor: not-allowed; }
+
+/* Layered dark elevation (polish pass): subtle depth without gradients —
+   a tight contact shadow plus a soft ambient one. */
+.shadow-card { box-shadow: 0 1px 2px #00000066, 0 6px 18px #00000040; }
+
+/* Row hover slide accent (polish pass): 2px amber inner edge on hover. */
+.row-lift { transition: background 0.15s, box-shadow 0.15s; }
+.row-lift:hover { background: #1e2630; box-shadow: inset 2px 0 0 #f5b84c; }
+
+/* Upload hero (polish pass): the dashed border pulses amber while hovered. */
+@keyframes dash-pulse {
+  0%, 100% { border-color: #3a4450; }
+  50% { border-color: #f5b84c; }
+}
+.upload-hero:hover { animation: dash-pulse 1.2s ease-in-out infinite; }
+.upload-hero:hover .icon { stroke: #f5b84c; }
+
+/* Muted small-caps section labels (typography hierarchy, polish pass). */
+.section-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9aa7b5;
+}
+
+/* Tinted badge pills — visible at a glance, never tiny dots (v3). */
+.badge {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 16px;
+  display: inline-block;
+  white-space: nowrap;
+}
+.b-ready { background: #16321f; color: #4ade80; border: 1px solid #14532d; }
+.b-processing { background: #152942; color: #60a5fa; border: 1px solid #1e40af; }
+.b-partial { background: #3a2c0a; color: #fbbf24; border: 1px solid #92650a; }
+.b-failed { background: #3a1414; color: #f87171; border: 1px solid #7f1d1d; }
+.b-queued { background: #22272e; color: #9aa7b5; border: 1px solid #3a4450; }
+/* rate_limited = a PAUSE, never an error (budget breaker M3-F2.6). */
+.b-rate_limited { background: #2a2413; color: #d4a72c; border: 1px solid #5a4a1a; }
+
+/* Citation chips (Screen 2) — SOLID amber pills (polish pass), hover glow.
+   A '|' inside a value cannot break these (values are escaped server-side). */
+.cite {
+  display: inline-block;
+  background: #f5b84c;
+  color: #1a1408;
+  border: 1px solid #f5b84c;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 10px;
+  border-radius: 12px;
+  margin: 2px 2px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.15s, box-shadow 0.15s;
+}
+.cite:hover { background: #ffc95e; box-shadow: 0 0 0 3px #f5b84c40; }
+
+/* Verified-state chips (M3-F3 partial): green tint = verified against the
+   cited source; amber tint = could not be verified. The neutral .cite
+   (solid amber) means "verification unknown" — legacy/edge renders. */
+.cite-verified { background: #16321f; color: #4ade80; border-color: #14532d; }
+.cite-verified:hover { background: #1d4227; box-shadow: 0 0 0 3px #4ade8040; }
+.cite-unverified { background: #3a2c0a; color: #fbbf24; border-color: #92650a; }
+.cite-unverified:hover { background: #4a390e; box-shadow: 0 0 0 3px #fbbf2440; }
+
+/* Highlight flash (PDF viewer overlay): visible on cite, fades out. */
+@keyframes cite-flash {
+  0% { outline-color: #f5b84c; background: #f5b84c2e; }
+  70% { outline-color: #f5b84c; background: #f5b84c2e; }
+  100% { outline-color: transparent; background: transparent; }
+}
+.hl-flash {
+  outline: 2px solid transparent;
+  outline-offset: 1px;
+  animation: cite-flash 3s forwards;
+}
+
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: #9aa7b5; }
+
+/* Inline stroke icons (lucide-style, no emoji — v3 rule stands). */
+.icon {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  vertical-align: -3px;
+}
+
+/* Inputs get a focus ring in the accent color (v3 affordance rule). */
+.input {
+  padding: 11px 14px;
+  background: #12161c;
+  border: 1px solid #3a4450;
+  border-radius: 8px;
+  color: #e8eef5;
+  font-size: 15px;
+  transition: border-color 0.15s;
+}
+.input:focus { outline: none; border-color: #f5b84c; }

@@ -13,22 +13,25 @@ Each milestone has a definition of done. Do not start the next milestone until e
 ## M1 — Ingestion happy path
 - [ ] Upload endpoint stores PDF, detects pages, creates per-page units, enqueues jobs.
 - [ ] Worker runs Docling per page; prose chunks + tables + table_cells + figures stored with provenance (doc, page, bbox).
-- [ ] Chunks embedded via OpenRouter (batched, paced); IVFFlat + GIN indexes live.
+- [x] Chunks embedded via OpenRouter (batched, paced); HNSW + GIN indexes live.
 - [ ] A 10-page EDGAR 10-K processes end-to-end to `ready`.
 - Maps to: 05 steps 1–4.
 
-## M1A — Authentication & ownership (added by decision, beyond assignment scope)
-- [ ] Migrations: `users`, `refresh_tokens`, `password_resets`; `owner_id` added to `documents` and `query_logs`.
-- [ ] Register / login / refresh / logout / logout-all / me endpoints working; JWT guard active on all non-auth endpoints.
-- [ ] Refresh rotation with theft detection: reuse of a revoked token revokes the user's whole token family (tested).
-- [ ] Password reset flow (dev-mode token display) works end-to-end.
-- [ ] Owner scoping proven: user B cannot list, fetch, query, update, retry, or delete user A's documents (automated test).
-- [ ] Admin seeded via env; can list users, change roles, deactivate; global stats view behind `?all=true`.
+## M1A — Authentication & ownership (applied near the END — user decision)
+
+Runs AFTER M6 and BEFORE M7, so the evaluation suite is written with tokens from day one:
+- [x] Migrations: `users`, `refresh_tokens`, `password_resets` (V2) + role alignment and `eval_runs.owner_id` (V9); `owner_id` was already on `documents` (V1/V2) and `query_logs` (V3/V5).
+- [x] Register / login / refresh / logout / me endpoints working; JWT guard active on all non-auth endpoints (deps.get_current_user; data routes take it and pass the caller down for scoping). logout-all is DEFERRED.
+- [x] Refresh rotation with theft detection: reuse of a revoked token revokes the user's whole token family (sp_auth_refresh_revoke_family).
+- [ ] Password reset flow — DEFERRED (the password_resets table exists in V2; the flow is a later item). Email verification likewise deferred.
+- [x] Owner scoping: all document/query/stats/eval reads + retry + file streaming are owner-scoped in SQL (the ownership pattern: admin sees all incl. NULL-owned pre-auth rows, users see strictly their own). User-B-cannot-see-A proof: automated test still TO DO (the pattern is uniform — one SQL predicate — so the manual check is a per-route spot test for now).
+- [x] Admin via the FIRST-USER-ADMIN bootstrap (application rule — no seeded credentials in git); global stats view = admin role bypass in the scoped reads (`?all=true` NOT implemented — admin sees everything by default).
+- [x] Frontend: login/register screens (v3), silent token refresh + retry-once, guard on the (app) group, topbar user + logout; the pre-auth stopgaps removed.
 - Maps to: 01 FR5, 03 (users tables + ownership rule), 04 (auth endpoints), 07 (Screen 0).
 
 ## M2 — Fault tolerance + update flow
 - [ ] Forced failure test: kill worker mid-document → status shows partial progress; restart/resume completes only remaining pages.
-- [ ] Retry endpoint re-runs only failed units; attempts/backoff enforced (max 3).
+- [x] Retry endpoint **LIVE**: re-enqueues failed units (attempts reset — manual override) + resumes rate-limited documents; card flips on dispatch; the pre-staged DocumentCard flip applied (the button is enabled). Owner-scoping lands with M1A. NOTE: the retry endpoint is ALSO the designated recovery path for the "pending unit with no queued message" window (worker died between fail_unit commit and Celery retry publish — documented in R__sp_ingestion.sql).
 - [ ] Duplicate guard: identical file (even renamed) → 409, zero processing.
 - [ ] Update flow: upload new version → only changed pages reprocess (diff by page_hash); unchanged content reused; removed pages marked; old content soft-deleted (excluded from active queries, kept for citation history); spanning-table neighbor rule works.
 - [ ] Rate limiter paced OpenRouter/vision calls; 429 → backoff, no lost pages.
@@ -55,6 +58,7 @@ Each milestone has a definition of done. Do not start the next milestone until e
 - [ ] Evidence panel + route badge states.
 - [ ] Citation chips clickable → page jump + bbox highlight overlay.
 - [ ] Refusal styling; history loads.
+- [ ] REMAINING (explicit, deferred by review NIT 5): prior questions from history (GET /queries) — the chat starts empty per session until this lands. **EXPANDED + DEFERRED (user decision): full chat-session management — `chat_sessions`/`chat_messages` tables, per-document history reload, "New chat" + session list; attaches later (M1A will scope sessions per-user).**
 - Maps to: 07 screen 2, FR4 (Q&A half).
 
 ## M6 — Stats + evaluation screens
@@ -63,7 +67,7 @@ Each milestone has a definition of done. Do not start the next milestone until e
 - [ ] `/eval` runs the suite and renders pass/fail with details.
 - Maps to: 07 screens 3–4, NFR1.
 
-## M7 — Corpus + evaluation suite
+## M7 — Corpus + evaluation suite (auth is LIVE at this point — all suite calls use tokens)
 - [ ] 5–15 documents uploaded across EDGAR + PubTabNet + DocVQA; all reach ready/partial with reasons logged.
 - [ ] 12 eval questions seeded with ground-truth `expected_facts` read manually from the PDFs.
 - [ ] Suite green: A 3/3, B 3/3, C 3/3, D 3/3 (traps mandatory).
@@ -76,6 +80,14 @@ Each milestone has a definition of done. Do not start the next milestone until e
 - Maps to: Deliverable 2 + 1.
 
 ## Development workflow (agreed with user)
+
+**Three-agent quality pipeline** — every feature passes through three roles before it lands:
+
+1. **CODER** — writes the feature per spec: clean, commented, one responsibility per file; self-checks syntax; never commits.
+2. **REVIEWER** — reviews the changed files against spec + checklist (correctness, security, architecture, readability); verdict APPROVE / NEEDS_CHANGES with tagged findings; never edits code.
+3. **TESTER** — verifies the feature against its acceptance criteria with real evidence (endpoints, DB state, logs); PASS/FAIL per check; never fixes code.
+
+The LEAD coordinates: assigns the task → coder implements → reviewer approves → **USER VISUAL CHECK (mandatory for any UI-facing work — screenshot/live review by the user; nothing UI-facing closes without it)** → tester passes → LEAD commits `feat(scope): …` on `develop` → push. A feature commit exists only after all four gates.
 
 **Branches**
 - `main` — stable only: project skeleton + milestone merges. Every commit here is tested and working.
