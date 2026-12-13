@@ -5,7 +5,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { authLogin, authRegister } from "../lib/auth";
+import { authLogin, authRegister } from "../../lib/auth";
 
 export default function LoginPage() {
   const router = useRouter();

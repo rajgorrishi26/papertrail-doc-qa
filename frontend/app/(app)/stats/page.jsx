@@ -6,7 +6,7 @@
 // polling loop here — spec 07 has no live-stats requirement).
 
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../../lib/api";
+import { api } from "../../../lib/api";
 
 function StatCard({ value, label }) {
   return (

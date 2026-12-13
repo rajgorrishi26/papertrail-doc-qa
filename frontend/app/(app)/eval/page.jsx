@@ -5,7 +5,7 @@
 // state: rows appear once the evaluation harness has run.
 
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../../lib/api";
+import { api } from "../../../lib/api";
 
 function ScoreBadge({ score }) {
   if (score == null) return <span className="badge b-queued">—</span>;
