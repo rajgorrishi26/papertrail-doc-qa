@@ -1,16 +1,17 @@
-"""Stats + eval-run read routes (M6 + M1A) — thin per spec 02, envelope per
-spec 04. Shapes are owned by the DB functions; the service layer is the
-gateway access point and carries the M1A ownership parameters (admin sees
-the global ledger, users see their own)."""
+"""Stats + eval-run routes (M6/M7 + M1A) — thin per spec 02, envelope per
+spec 04. Shapes are owned by the DB functions/services; the admin guard
+lives in deps (get_current_admin_user) — the Run button costs ~12 real
+requests, so only admins may press it."""
 
 from typing import Any
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_admin_user, get_current_user
 from app.api.responses import ok
-from app.services import stats_service
+from app.services import eval_service, stats_service
 
 router = APIRouter()
 
@@ -27,3 +28,28 @@ async def eval_runs(user: dict[str, Any] = Depends(get_current_user)) -> JSONRes
     """Evaluation runs — admin: all; user: strictly their own."""
     runs = await stats_service.list_eval_runs(user)
     return ok("eval_runs", runs)
+
+
+class ImportRequest(BaseModel):
+    """The scored rows array (the offline runner's result shape)."""
+
+    rows: list[dict[str, Any]]
+
+
+@router.post("/api/eval/runs/import", response_model=None)
+async def import_eval_runs(
+    body: ImportRequest,
+    admin: dict[str, Any] = Depends(get_current_admin_user),
+) -> JSONResponse:
+    """Persist scored eval rows (the offline runner's upload path) — ADMIN-ONLY."""
+    imported = await stats_service.import_eval_runs(admin["user_id"], body.rows)
+    return ok("eval_runs_imported", {"imported": imported})
+
+
+@router.post("/api/eval/run", response_model=None)
+async def run_evaluation(admin: dict[str, Any] = Depends(get_current_admin_user)) -> JSONResponse:
+    """Run the 12-question bank through the REAL ask flow — ADMIN-ONLY and
+    SYNCHRONOUS by design (the admin waits; ~12 model requests, minutes).
+    The UI warns before calling; the response is the graded summary."""
+    summary = await eval_service.run_evaluation(admin)
+    return ok("eval_run_complete", summary)

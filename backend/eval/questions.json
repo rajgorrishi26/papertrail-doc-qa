@@ -1,0 +1,20 @@
+{
+  "bank_version": 2,
+  "note": "M7 question bank — 14 questions against the user's northwind document (12 graded + 2 traps; spec 09: traps mandatory). q12 expected 'Maria Santos' (the document names the CEO — NOT a trap, corrected from the first run); q4 expected '36.6' (revenue growth FY2024→FY2025). kind: table = the structured path, text = the narrative path, trap = the correct behavior is a refusal.",
+  "questions": [
+    { "question": "What was the gross profit in FY2025 and FY2024?", "expected_answer": "62.8 43.9", "kind": "table" },
+    { "question": "What was the total revenue in FY2025?", "expected_answer": "94.0", "kind": "table" },
+    { "question": "What was the operating margin in FY2024?", "expected_answer": "14.1", "kind": "table" },
+    { "question": "How much did revenue grow compared to FY2024?", "expected_answer": "36.6", "kind": "table" },
+    { "question": "What was the net profit in FY2025?", "expected_answer": "11.3", "kind": "table" },
+    { "question": "What was the earnings per share in FY2025 and FY2024?", "expected_answer": "0.94 0.58", "kind": "table" },
+    { "question": "Which product line generated the highest revenue in FY2025?", "expected_answer": "Insight Cloud", "kind": "table" },
+    { "question": "What is the revenue share of Forecast Pro?", "expected_answer": "29.3", "kind": "table" },
+    { "question": "Who is the CTO of the company?", "expected_answer": "Priya Raman", "kind": "text" },
+    { "question": "Which key customers are listed for DataBridge?", "expected_answer": "Meridian Freight Okra Foods", "kind": "text" },
+    { "question": "What was the professional services revenue in FY2025?", "expected_answer": "9.5", "kind": "table" },
+    { "question": "Who is the CEO of the company?", "expected_answer": "Maria Santos", "kind": "text" },
+    { "question": "What was the revenue of the Mars office in FY2025?", "expected_answer": "REFUSE", "kind": "trap" },
+    { "question": "What was the dividend per share in FY2025?", "expected_answer": "REFUSE", "kind": "trap" }
+  ]
+}
