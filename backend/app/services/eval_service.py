@@ -13,6 +13,7 @@ Scoring (the runner's offline semantics, preserved):
 """
 
 import json
+import logging
 import time
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,8 @@ from typing import Any
 from app.core.errors import AppError
 from app.db.gateway import aexecute_query
 from app.services.qa_service import ask_question
+
+logger = logging.getLogger(__name__)
 
 # The bank ships with the backend (committed) — the runner's offline copy
 # (eval_runner.py) mirrors it; the JSON is the single source of truth here.
