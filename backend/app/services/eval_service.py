@@ -54,21 +54,34 @@ def _score(expected: str, actual: str, refused: bool, kind: str) -> float:
     return round(hits / max(len(wanted), 1), 2)
 
 
-async def run_evaluation(user: dict[str, Any]) -> dict[str, Any]:
+async def run_evaluation(
+    user: dict[str, Any],
+    only_questions: list[str] | None = None,
+) -> dict[str, Any]:
     """Run the bank through the real ask flow, persist rows, return the
-    summary {total, passed, score, results} for the Eval screen."""
+    summary {total, passed, score, results} for the Eval screen.
+
+    only_questions (TEST AID, admin tooling): a list of bank questions to
+    run INSTEAD of the full bank — lets the lead/tester re-verify a few
+    representative questions without burning the full 14-request budget.
+    The admin Run button always passes None (the full bank)."""
     global _eval_in_progress
     if _eval_in_progress:
         raise AppError("eval_in_progress", "An evaluation run is already in progress.", 409)
     _eval_in_progress = True
     try:
-        return await _run_bank(user)
+        return await _run_bank(user, only_questions)
     finally:
         _eval_in_progress = False
 
 
-async def _run_bank(user: dict[str, Any]) -> dict[str, Any]:
+async def _run_bank(
+    user: dict[str, Any],
+    only_questions: list[str] | None = None,
+) -> dict[str, Any]:
     bank = _load_bank()
+    if only_questions:
+        bank = [entry for entry in bank if entry["question"] in only_questions]
     results: list[dict[str, Any]] = []
     passed = 0
 
@@ -88,21 +101,30 @@ async def _run_bank(user: dict[str, Any]) -> dict[str, Any]:
         question_started = time.monotonic()
         async for frame in ask_question(question, user):
             # The frames are FULL SSE frames ("event: delta\ndata: {...}\n\n")
-            # — parse line-by-line exactly like lib/sse.js (review BLOCKER 2:
-            # the partition kept the "event: " prefix, so no comparison ever
-            # matched and every question silently scored 0).
+            # — parse line-by-line exactly like lib/sse.js, with .strip() on
+            # BOTH sides of the prefix cut (belt and braces: a " delta" with a
+            # leading space must still match "delta"; the live run's NULL
+            # answers + routes came from prefix/space mismatches).
             event = None
             data = None
-            for line in frame.split("\n"):
+            for raw_line in frame.split("\n"):
+                line = raw_line.strip()
+                if not line:
+                    continue
                 if line.startswith("event:"):
                     event = line[len("event:"):].strip()
                 elif line.startswith("data:"):
                     data = line[len("data:"):].strip()
             if event is None or data is None:
+                # An unmatched frame is a DIAGNOSTIC EVENT, not silence —
+                # log it so a future parser regression is greppable (the
+                # live run's NULL answers were invisible because this was).
+                logger.warning("Eval run: unmatched SSE frame for %s: %.120s", question, frame)
                 continue
             try:
                 payload = json.loads(data)
             except ValueError:
+                logger.warning("Eval run: unparseable data for %s: %.120s", question, data)
                 continue
             if event == "delta":
                 answer_parts.append(payload.get("text", ""))
@@ -114,11 +136,18 @@ async def _run_bank(user: dict[str, Any]) -> dict[str, Any]:
                 refused = payload.get("refused", False)
                 tokens_in = payload.get("tokens_in", 0)
                 tokens_out = payload.get("tokens_out", 0)
+            else:
+                logger.warning("Eval run: unknown event '%s' for %s", event, question)
         latency_ms = int((time.monotonic() - question_started) * 1000)
 
         answer = "".join(answer_parts)
         score = _score(expected, answer, refused, kind)
         passed += 1 if score >= 0.5 else 0
+        if error:
+            # Per-question failures (q6/q14 in the live run died instantly)
+            # must be greppable — the logs are the diagnosis surface since
+            # eval_runs has no error column.
+            logger.error("Eval question failed (%s): %s — error: %s", kind, question, error)
 
         results.append({
             "question": question,

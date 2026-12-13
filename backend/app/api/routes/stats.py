@@ -46,10 +46,22 @@ async def import_eval_runs(
     return ok("eval_runs_imported", {"imported": imported})
 
 
+class RunRequest(BaseModel):
+    """Optional body for POST /api/eval/run. `only` (TEST AID): a list of
+    bank questions to run instead of the full bank — budget-preserving
+    re-verification for the lead/tester. The admin button omits it."""
+
+    only: list[str] | None = None
+
+
 @router.post("/api/eval/run", response_model=None)
-async def run_evaluation(admin: dict[str, Any] = Depends(get_current_admin_user)) -> JSONResponse:
-    """Run the 12-question bank through the REAL ask flow — ADMIN-ONLY and
-    SYNCHRONOUS by design (the admin waits; ~12 model requests, minutes).
-    The UI warns before calling; the response is the graded summary."""
-    summary = await eval_service.run_evaluation(admin)
+async def run_evaluation(
+    admin: dict[str, Any] = Depends(get_current_admin_user),
+    body: RunRequest | None = None,
+) -> JSONResponse:
+    """Run the question bank through the REAL ask flow — ADMIN-ONLY and
+    SYNCHRONOUS by design (the admin waits; ~one model request per question,
+    minutes). The UI warns before calling; the response is the graded summary."""
+    only = body.only if body else None
+    summary = await eval_service.run_evaluation(admin, only_questions=only)
     return ok("eval_run_complete", summary)
