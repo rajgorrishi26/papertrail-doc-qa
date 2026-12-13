@@ -1,0 +1,38 @@
+[
+ {
+  "question": "How much did revenue grow compared to FY2024?",
+  "route": "",
+  "refused": false,
+  "answer": "Revenue grew by **+36.6%** compared to FY2024, rising from 68.8 in FY2024 to 94.0 in FY2025 [1].",
+  "score": 0.5,
+  "latency_ms": 23514,
+  "error": ""
+ },
+ {
+  "question": "Which product line generated the highest revenue in FY2025?",
+  "route": "",
+  "refused": true,
+  "answer": "I cannot answer this question from the documents in your library.",
+  "score": 0.0,
+  "latency_ms": 36915,
+  "error": ""
+ },
+ {
+  "question": "Which key customers are listed for DataBridge?",
+  "route": "",
+  "refused": false,
+  "answer": "For DataBridge, the key customers listed are Meridian Freight and Okra Foods [1].",
+  "score": 1.0,
+  "latency_ms": 21864,
+  "error": ""
+ },
+ {
+  "question": "Who is the CEO of the company?",
+  "route": "",
+  "refused": false,
+  "answer": "Maria Santos is the Chief Executive Officer of Northwind Analytics, having served in that role since March 2019 [1]. She is also named as presenting the detailed results in the annual report [5].",
+  "score": 1.0,
+  "latency_ms": 9592,
+  "error": ""
+ }
+]

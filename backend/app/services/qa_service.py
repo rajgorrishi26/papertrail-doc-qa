@@ -68,7 +68,10 @@ Rules (must be followed exactly):
    headers (for example, column "FY2025" is the year 2025). Report the values
    exactly as they appear in the table — that is a complete answer. Do NOT
    refuse when the matching row exists just because units or surrounding
-   commentary are absent from the evidence."""
+   commentary are absent from the evidence.
+8. Comparing table rows to find the highest/lowest/maximum/minimum value IS
+   reading the evidence — allowed and expected (no arithmetic beyond the
+   comparison itself). State the winning row's label and its value."""
 
 # --- Citation parsing / basic verification (M3-F1 scope) ---
 _CITATION_RE = re.compile(r"\[(\d+)\]")
