@@ -115,7 +115,8 @@ export default function PdfViewer({ documentId, highlight }) {
   }
 
   return (
-    <div className="flex h-full flex-col border-l border-[#2a3340] bg-[#161b22]">
+    // Full height in the split; below lg the wrapper's min-height drives it.
+    <div className="flex h-full flex-col border-t border-[#2a3340] bg-[#161b22] lg:border-l lg:border-t-0">
       {/* Viewer bar (BUG 1 restyle): the page jump is a designed pill —
           icon chevrons + "Page [n] of {total}", clamped on change. */}
       <div className="flex items-center justify-between border-b border-[#2a3340] px-4 py-2.5 text-[13px] text-[#9aa7b5]">

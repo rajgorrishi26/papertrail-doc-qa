@@ -1,6 +1,7 @@
 // Shared status indicator — design language v3: TINTED BADGE PILLS, visible
-// at a glance (never tiny dots). Small and dumb: reads a document list-row,
-// renders the right pill.
+// at a glance. Small and dumb: reads a document list-row, renders the right
+// pill. The pill truncates inside its column (responsive pass: badges are
+// constrained by min-width:0 cells — they ellipsize, never bleed).
 
 const STATUS_CLASSES = {
   ready: "b-ready",
@@ -18,8 +19,9 @@ const STATUS_LABELS = {
   queued: "Queued",
   processing: "Processing",   // gains "x/y" while total pages are known
   // NO auto-resume (beat removed, commit 62a3660) — the user's manual Retry
-  // is the kick; the badge says so plainly.
-  rate_limited: "Rate limited — paused (manual resume)",
+  // is the kick. SHORT label by design (responsive pass): the pause detail
+  // lives in the Details panel; a long label bled into the neighbor column.
+  rate_limited: "Rate limited",
 };
 
 export default function StatusChip({ document: doc }) {
@@ -28,5 +30,7 @@ export default function StatusChip({ document: doc }) {
       ? `Processing ${doc.pages_done ?? 0}/${doc.pages_total}`
       : STATUS_LABELS[doc.status] || doc.status;
   const badgeClass = STATUS_CLASSES[doc.status] || "b-queued";
-  return <span className={`badge ${badgeClass} num`}>{label}</span>;
+  return (
+    <span className={`badge ${badgeClass} num max-w-full truncate`}>{label}</span>
+  );
 }

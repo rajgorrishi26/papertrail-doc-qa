@@ -76,8 +76,10 @@ export default function QaWorkspacePage() {
   return (
     // relative: the table preview card is absolutely positioned within THIS
     // container (an unpositioned parent would anchor it to <body>).
-    <div className="relative flex h-[calc(100vh-52px)]">
-      <div className="h-full" style={{ width: "52%" }}>
+    // RESPONSIVE (pass 2): <lg stacks — chat above (60vh), viewer below
+    // (full width); ≥lg keeps the 52/48 split with fixed viewport height.
+    <div className="relative flex flex-col lg:h-[calc(100vh-52px)] lg:flex-row">
+      <div className="h-[60vh] lg:h-full lg:w-[52%] lg:shrink-0">
         <ChatPane
           messages={messages}
           streaming={streaming}
@@ -87,7 +89,7 @@ export default function QaWorkspacePage() {
           onCite={handleCite}
         />
       </div>
-      <div className="h-full flex-1">
+      <div className="min-h-[50vh] flex-1 lg:min-h-0">
         <PdfViewer documentId={documentId} highlight={highlight} />
       </div>
 

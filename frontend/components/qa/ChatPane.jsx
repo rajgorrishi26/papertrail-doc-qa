@@ -25,7 +25,9 @@ export default function ChatPane({ messages, streaming, degraded, onAsk, onStop,
   }
 
   return (
-    <div className="flex h-full min-w-0 flex-col border-r border-[#2a3340]">
+    // Full height inside its wrapper; the responsive pass moves the divider
+    // from a right border (desktop split) to a bottom border (stacked).
+    <div className="flex h-full min-w-0 flex-col border-b border-[#2a3340] lg:border-b-0 lg:border-r">
       {/* Header: route badge + degraded flag (spec 07: route badge states). */}
       <div className="flex items-center gap-2.5 border-b border-[#2a3340] px-4 py-3">
         {latestAssistant?.route && (

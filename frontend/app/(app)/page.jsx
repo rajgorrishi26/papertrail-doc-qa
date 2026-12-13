@@ -68,10 +68,9 @@ export default function LibraryPage() {
         </p>
       )}
 
-      {/* gap-separated row cards (v3: rounded cards, hover lift); the whole
-          list scrolls horizontally below the grid minimums — overlap is
-          impossible by construction (visual-QA invariant). */}
-      <div className="flex flex-col gap-2.5 overflow-x-auto">
+      {/* Row cards (v3). NO horizontal scroll affordance — the responsive
+          pass re-flows rows below lg instead (user-decided invariant). */}
+      <div className="flex flex-col gap-2.5">
         {documents.map((doc) => (
           <DocumentCard
             key={doc.id}
