@@ -337,7 +337,7 @@ def _group_table_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "col_index": row["col_index"],
             "column_name": row["column_name"],
             "value_text": row["value_text"],
-            "value_numeric": row["value_numeric"],
+            "value_numeric": row.get("value_numeric"),
         })
 
     evidence: list[dict[str, Any]] = []
@@ -402,7 +402,7 @@ async def _gather_table_evidence(
         # "gross profit" question generated a slim SELECT and the grouping
         # crashed on the missing table_id).
         required = ("table_id", "document_id", "doc_filename", "page_number",
-                    "row_index", "col_index", "column_name", "value_text")
+                    "row_index", "col_index", "column_name", "value_text", "value_numeric")
         if rows:
             missing = [key for key in required if key not in rows[0]]
             if missing:

@@ -246,7 +246,7 @@ export default function PdfViewer({ documentId, highlight }) {
               // through the authenticated route above — react-pdf accepts
               // { data } typed-array/ArrayBuffer sources directly, so the
               // JWT never has to ride in a URL.
-              file={fileData ? { data: fileData } : null}
+              file={fileData ?? null}
               onLoadSuccess={(pdf) => setPageCount(pdf.numPages)}
               error={<p className="p-4 text-sm text-[#f87171]">{fileError || "Failed to load the PDF."}</p>}
             >
