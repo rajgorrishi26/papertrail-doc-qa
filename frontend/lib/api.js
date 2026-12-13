@@ -84,12 +84,15 @@ async function request(path, options = {}, retried = false) {
   }
 
   // M1A token policy (spec 07): a 401 gets ONE silent refresh + one retry —
-  // except on /api/auth/* itself (a failed login must stay a failed login,
-  // and refreshing with a login's own credentials makes no sense).
+  // except on the TOKEN-ISSUING endpoints themselves (a failed login must
+  // stay a failed login, and refreshing with a login's own credentials makes
+  // no sense). /api/auth/me PARTICIPATES: an expired access token with a
+  // live refresh recovers silently (AuthGate's session check depends on it).
+  const TOKEN_ISSUING = ["/api/auth/login", "/api/auth/register", "/api/auth/refresh", "/api/auth/logout"];
   if (
     response.status === 401 &&
     !retried &&
-    !path.startsWith("/api/auth/") &&
+    !TOKEN_ISSUING.some((issuing) => path.startsWith(issuing)) &&
     getRefreshToken()
   ) {
     if (!refreshingPromise) {

@@ -9,7 +9,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { authLogout, clearTokens, fetchMe, getAccessToken } from "../lib/auth";
+import { api } from "../lib/api";
+import { authLogout, clearTokens } from "../lib/auth";
 
 const NAV_ITEMS = [
   { label: "Documents", href: "/" },
@@ -23,16 +24,20 @@ export default function AuthGate({ children }) {
   const router = useRouter();
 
   useEffect(() => {
-    const token = getAccessToken();
-    if (!token) {
+    // Session check via api.get: it ATTACHES the current access token AND
+    // participates in the single-flight silent refresh — an expired access
+    // token with a live refresh recovers WITHOUT logging the user out
+    // (review SHOULD-FIX 7: the raw fetchMe raced the page's authenticated
+    // calls and clearTokens() could erase freshly refreshed tokens).
+    if (typeof window !== "undefined" && !localStorage.getItem("papertrail_refresh")) {
       router.replace("/login");
       return;
     }
-    fetchMe(token)
-      .then(setUser)
+    api
+      .get("/api/auth/me")
+      .then((data) => setUser(data.user ?? data))
       .catch(() => {
-        // Invalid/expired session — api.js already ran the silent refresh;
-        // reaching here means the session is truly over.
+        // The session is truly over (refresh dead/expired) — clear + login.
         clearTokens();
         router.replace("/login");
       })
