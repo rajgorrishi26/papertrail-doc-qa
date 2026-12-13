@@ -34,7 +34,7 @@ export function useQueryStream() {
   }, []);
 
   const ask = useCallback(
-    async (question) => {
+    async (question, documentId = null) => {
       const trimmed = question.trim();
       if (!trimmed || streaming) return;
 
@@ -50,6 +50,8 @@ export function useQueryStream() {
           evidence: [],
           route: null,
           degraded: false,
+          // Scope echo (the "do B" decision): what this answer drew from.
+          scopedTo: documentId,
           refused: false,
           citations: [],
           status: "streaming",
@@ -106,9 +108,14 @@ export function useQueryStream() {
         // The contract's LAST event is always `done` — after the stream ends
         // cleanly, anything still 'streaming' was cut by abort/network, so
         // close it out honestly (partial answer + done status, no spinner).
-        await streamSse("/api/queries", { question: trimmed }, handleEvent, {
-          signal: controller.signal,
-        });
+        // Scope rides in the ask body (the "do B" decision): documentId =
+        // scoped to that document; null = the whole library.
+        await streamSse(
+          "/api/queries",
+          { question: trimmed, ...(documentId ? { document_id: documentId } : {}) },
+          handleEvent,
+          { signal: controller.signal },
+        );
         setMessages((current) => {
           const updated = current.slice();
           const last = updated[updated.length - 1];

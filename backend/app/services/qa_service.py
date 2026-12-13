@@ -208,16 +208,28 @@ def _strip_code_fences(text: str) -> str:
     return re.sub(r"^```(?:sql)?\s*|\s*```$", "", text.strip(), flags=re.IGNORECASE).strip()
 
 
-async def _generate_sql(question: str, usage_out: dict[str, int], repair_error: str | None = None) -> str:
+async def _generate_sql(
+    question: str,
+    usage_out: dict[str, int],
+    repair_error: str | None = None,
+    document_id: int | None = None,
+) -> str:
     """One non-streaming chat call turning the question into SQL.
 
     repair_error: validation failure from the previous attempt — fed back so
     the model can fix itself (spec 06 allows ONE repair attempt).
+    document_id: the scope hint (the "do B" decision) — when set, the prompt
+    tells the model to target that document's rows only.
     Fills usage_out with token accounting (provider usage or estimate)."""
     user_content = question
+    # Scope hint (the "do B" decision): when scoped, the generated SQL must
+    # target THAT document's rows — a plain instruction keeps the model from
+    # pulling in unrelated documents' cells.
+    if document_id is not None:
+        user_content = f"{question}\n\nScope: only document_id {document_id}'s content."
     if repair_error:
         user_content = (
-            f"{question}\n\nYour previous SQL was rejected: {repair_error}. "
+            f"{user_content}\n\nYour previous SQL was rejected: {repair_error}. "
             "Return corrected SQL following the hard rules."
         )
     # Provider selection — TEMPORARY test override (see _chat_endpoint): the
@@ -362,9 +374,14 @@ def _group_table_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 async def _gather_table_evidence(
     question: str,
     usage_out: dict[str, int],
+    document_id: int | None = None,
 ) -> list[dict[str, Any]] | None:
     """The table path (spec 06 step 2): generate → validate (1 repair) →
     execute → group by table.
+
+    document_id: the scope hint (the "do B" decision) — the SQL-gen prompt
+    targets that document's rows; the SHAPE is unchanged (the generated SQL
+    itself carries the document filter the hint asks for).
 
     Returns None when the SQL path is unusable — the caller falls back to
     the text path (spec 06 edge case: invalid after repair → text fallback,
@@ -375,23 +392,29 @@ async def _gather_table_evidence(
     used_repair = False
     try:
         try:
-            sql = await _generate_sql(question, usage_out)
+            sql = await _generate_sql(question, usage_out, document_id=document_id)
         except GenerationError as empty_error:
             used_repair = True
             logger.info("SQL generation returned no content (%s) — repair attempt", empty_error)
-            sql = await _generate_sql(question, usage_out, repair_error=str(empty_error))
+            sql = await _generate_sql(question, usage_out, repair_error=str(empty_error), document_id=document_id)
         error = _validate_sql(sql)
         if error and not used_repair:
             # ONE repair attempt (spec 06: "invalid after 2 repair attempts
             # → fall back"; this is repair 1 of the 2 total generations —
             # already spent if the empty-content path consumed it).
             logger.info("Generated SQL rejected (%s) — one repair attempt", error)
-            sql = await _generate_sql(question, usage_out, repair_error=error)
+            sql = await _generate_sql(question, usage_out, repair_error=error, document_id=document_id)
             error = _validate_sql(sql)
         if error:
             logger.warning("Generated SQL invalid after repair (%s) — text-path fallback", error)
             return None
         rows = await aexecute_raw_select(sql)
+        # Scope ENFORCEMENT (review should-fix): the hint asks the model to
+        # target the scoped document, but the SELECT list is model-chosen —
+        # verify instead of trusting. One post-filter makes the table path's
+        # scope guarantee symmetric with the text path's.
+        if document_id is not None:
+            rows = [row for row in rows if row.get("document_id") == document_id]
         # Log the ACTUAL SQL + row count: incidents and the eval suite need
         # it (this exact debugging session was guesswork because generated
         # SQL was never logged). Truncated — SQL is up to a few hundred chars.
@@ -836,13 +859,22 @@ async def _stream_chat(
         usage_out["completion_tokens"] = 0
 
 
-async def ask_question(question: str, user: dict[str, Any]) -> AsyncGenerator[str, None]:
+async def ask_question(
+    question: str,
+    user: dict[str, Any],
+    document_id: int | None = None,
+) -> AsyncGenerator[str, None]:
     """The whole SSE answer flow: meta → evidence → delta* → citations → done.
 
     The query_logs row is INSERTED before the meta event (so meta carries the
     real query_log_id) and COMPLETED before the done event (spec 06 step 5).
     The question is OWNED by the authenticated caller (M1A) — evidence and
     history are scoped to them.
+
+    SCOPE (the "do B" decision): document_id (optional) restricts retrieval
+    AND the SQL-generation hint to THAT document; None = the whole library.
+    The meta event echoes the scope (`scoped_to`) so the UI can show what the
+    answer drew from.
 
     Failure discipline (spec 04: the stream NEVER hangs without a done): the
     ENTIRE body lives in one try/except — even a pre-meta DB failure emits an
@@ -884,7 +916,9 @@ async def ask_question(question: str, user: dict[str, Any]) -> AsyncGenerator[st
             # lands in query_logs via sp_queries_complete.
             if route in ("table", "both"):
                 sql_usage: dict[str, int] = {}
-                table_evidence = await _gather_table_evidence(question, sql_usage)
+                table_evidence = await _gather_table_evidence(
+                    question, sql_usage, document_id
+                )
                 # .get defaults: a failed SQL-gen (empty content, 429) leaves
                 # usage_out empty — the ledger records zeros, not a KeyError.
                 tokens_in += sql_usage.get("prompt_tokens", 0)
@@ -899,7 +933,9 @@ async def ask_question(question: str, user: dict[str, Any]) -> AsyncGenerator[st
                     evidence.extend(table_evidence)
 
             if route in ("text", "both"):
-                text_evidence, embedding_tokens, degraded = await _gather_text_evidence(question, user)
+                text_evidence, embedding_tokens, degraded = await _gather_text_evidence(
+                    question, user, document_id
+                )
                 tokens_in += embedding_tokens
                 # "both" = one numbered list, table blocks first (spec 06
                 # step 4 merge); the text list stays capped at top 8.
@@ -911,7 +947,12 @@ async def ask_question(question: str, user: dict[str, Any]) -> AsyncGenerator[st
         # query_logs records the ACTUAL route in sp_queries_complete, so the
         # ledger stays truthful even though meta is plan-only. `degraded`
         # (RT-FIX 4) tells the client keyword-only retrieval engaged.
-        yield _sse("meta", {"query_id": query_id, "route": route, "degraded": degraded})
+        yield _sse("meta", {
+            "query_id": query_id,
+            "route": route,
+            "degraded": degraded,
+            "scoped_to": document_id,   # scope echo (the "do B" decision)
+        })
 
         if no_processed_docs:
             # Spec 06 edge case: nothing processed → immediate refusal,

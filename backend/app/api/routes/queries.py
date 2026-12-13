@@ -22,9 +22,14 @@ router = APIRouter()
 
 
 class AskRequest(BaseModel):
-    """Request body for POST /api/queries (spec 04)."""
+    """Request body for POST /api/queries (spec 04).
+
+    document_id (OPTIONAL — the "do B" decision): present → retrieval and
+    the SQL-generation hint scope to THAT document; absent/null → the whole
+    library (the eval runner's default)."""
 
     question: str = Field(min_length=1)
+    document_id: int | None = None
 
 
 @router.post("/api/queries", response_model=None)
@@ -35,10 +40,11 @@ async def ask_question(
     """Ask a question → SSE stream (meta → evidence → delta* → citations → done).
 
     The question + evidence + ledger are OWNER-SCOPED (M1A) — the answer is
-    assembled from the caller's documents only.
+    assembled from the caller's documents only. document_id narrows the scope
+    to one document (the meta event echoes it as `scoped_to`).
     """
     return StreamingResponse(
-        qa_service.ask_question(body.question, user),
+        qa_service.ask_question(body.question, user, body.document_id),
         media_type="text/event-stream",
     )
 

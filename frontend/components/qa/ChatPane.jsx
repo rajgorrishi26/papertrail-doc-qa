@@ -8,7 +8,16 @@ import { useState } from "react";
 import EvidencePanel from "./EvidencePanel";
 import MessageBubble from "./MessageBubble";
 
-export default function ChatPane({ messages, streaming, degraded, onAsk, onStop, onCite }) {
+export default function ChatPane({
+  messages,
+  streaming,
+  degraded,
+  scopeDocumentId,
+  onScopeChange,
+  onAsk,
+  onStop,
+  onCite,
+}) {
   const [draft, setDraft] = useState("");
   // Evidence section open/closed — persists across turns in one session
   // (collapsible per the polish pass; default open so the "looking at…"
@@ -20,7 +29,7 @@ export default function ChatPane({ messages, streaming, degraded, onAsk, onStop,
   function submit(event) {
     event.preventDefault();
     if (!draft.trim() || streaming) return;
-    onAsk(draft);
+    onAsk(draft, scopeDocumentId);
     setDraft("");
   }
 
@@ -69,24 +78,58 @@ export default function ChatPane({ messages, streaming, degraded, onAsk, onStop,
         ))}
       </div>
 
-      {/* Input row: Enter submits; Stop aborts the stream mid-answer. */}
-      <form onSubmit={submit} className="flex gap-2.5 border-t border-[#2a3340] p-3.5">
-        <input
-          className="input flex-1"
-          placeholder="Ask about your documents…"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          disabled={streaming}
-        />
-        {streaming ? (
-          <button type="button" className="btn" onClick={onStop}>
-            Stop
-          </button>
-        ) : (
-          <button type="submit" className="btn primary" disabled={!draft.trim()}>
-            Ask
-          </button>
-        )}
+      {/* Input row: the SCOPE TOGGLE (the "do B" decision — default scoped
+          to the open document) + the plain-language hint + Ask/Stop. */}
+      <form onSubmit={submit} className="border-t border-[#2a3340] p-3.5">
+        <div className="mb-2.5 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-1 rounded-full border border-[#3a4450] bg-[#12161c] p-0.5">
+            <button
+              type="button"
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                scopeDocumentId
+                  ? "bg-[#f5b84c] text-[#1a1408]"
+                  : "text-[#9aa7b5] hover:text-[#e8eef5]"
+              }`}
+              onClick={() => onScopeChange(true)}
+            >
+              This document
+            </button>
+            <button
+              type="button"
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                scopeDocumentId
+                  ? "text-[#9aa7b5] hover:text-[#e8eef5]"
+                  : "bg-[#f5b84c] text-[#1a1408]"
+              }`}
+              onClick={() => onScopeChange(false)}
+            >
+              All documents
+            </button>
+          </div>
+          <span className="text-xs text-[#9aa7b5]">
+            {scopeDocumentId
+              ? "Answers come from this document"
+              : "Answers come from all your documents"}
+          </span>
+        </div>
+        <div className="flex gap-2.5">
+          <input
+            className="input flex-1"
+            placeholder="Ask about your documents…"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            disabled={streaming}
+          />
+          {streaming ? (
+            <button type="button" className="btn" onClick={onStop}>
+              Stop
+            </button>
+          ) : (
+            <button type="submit" className="btn primary" disabled={!draft.trim()}>
+              Ask
+            </button>
+          )}
+        </div>
       </form>
     </div>
   );
