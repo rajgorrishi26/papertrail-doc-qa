@@ -57,6 +57,7 @@ export default function PdfViewer({ documentId, highlight }) {
       return undefined;
     }
     let cancelled = false;
+    let createdUrl = null;
     setFileData(null);
     setFileError(null);
     (async () => {
@@ -67,13 +68,20 @@ export default function PdfViewer({ documentId, highlight }) {
         );
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const buffer = await response.arrayBuffer();
-        if (!cancelled) setFileData(buffer);
+        // Wrap the bytes in a LOCAL BLOB URL (live crash fix): handing pdf.js
+        // the raw ArrayBuffer gets it TRANSFERRED (detached) into the worker —
+        // any later access throws "Cannot perform Construct on a detached
+        // ArrayBuffer". A blob URL needs no auth (it's local memory) and no
+        // transfer — pdf.js fetches it like a normal file.
+        createdUrl = URL.createObjectURL(new Blob([buffer], { type: "application/pdf" }));
+        if (!cancelled) setFileData(createdUrl);
       } catch (err) {
         if (!cancelled) setFileError(`Failed to load the PDF (${err.message}).`);
       }
     })();
     return () => {
       cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);   // free the blob memory
     };
   }, [effectiveDocumentId]);
 
