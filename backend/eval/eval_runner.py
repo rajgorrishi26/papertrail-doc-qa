@@ -1,15 +1,24 @@
 # M7 eval runner: 12 questions against the user's northwind document,
 # scored by expected-answer presence, written to the M7 Excel report —
 # and POSTed to /api/eval/runs/import so the Eval screen shows the trend
-# (M7 Part A). The import logs in as ADMIN (env: EVAL_ADMIN_EMAIL /
-# EVAL_ADMIN_PASSWORD) — imported rows are owned by that admin.
+# (M7 Part A). Login: ADMIN via env (EVAL_ADMIN_EMAIL / EVAL_ADMIN_PASSWORD)
+# — no hardcoded or temp tokens; the same session serves the asks and the
+# Eval-screen import.
 import json
 import os
 import time
 import urllib.request
 
 BASE = "http://localhost:8000/api"
-token = open(r"C:\Users\SHREE\AppData\Local\Temp\pt_token.txt").read().strip()
+
+admin_email = os.environ.get("EVAL_ADMIN_EMAIL")
+admin_password = os.environ.get("EVAL_ADMIN_PASSWORD")
+if not admin_email or not admin_password:
+    raise SystemExit("Set EVAL_ADMIN_EMAIL and EVAL_ADMIN_PASSWORD — the runner needs an admin login for its API calls.")
+login_body = json.dumps({"email": admin_email, "password": admin_password}).encode("utf-8")
+with urllib.request.urlopen(urllib.request.Request(BASE + "/auth/login", data=login_body, headers={"Content-Type": "application/json"}, method="POST"), timeout=60) as response:
+    login_data = json.loads(response.read().decode("utf-8"))["data"]
+token = login_data["access_token"]
 HEADERS = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
 
 QUESTIONS = [
@@ -82,11 +91,9 @@ json.dump(results, open(r"D:\Rishii\Projects\Multi-Modal Document ETL and Citati
 print("results json written")
 
 # --- M7 Part A: persist the run so the Eval screen shows the trend ---------
-# Login as admin (env credentials — no secrets in git), then POST the scored
-# rows. Best-effort: the Excel stays the offline artifact if the import fails.
-admin_email = os.environ.get("EVAL_ADMIN_EMAIL")
-admin_password = os.environ.get("EVAL_ADMIN_PASSWORD")
-if admin_email and admin_password:
+# The admin session (logged in above) POSTs the scored rows. Best-effort:
+# the Excel stays the offline artifact if the import fails.
+if True:
     try:
         login_body = json.dumps({"email": admin_email, "password": admin_password}).encode("utf-8")
         with urllib.request.urlopen(urllib.request.Request(BASE + "/auth/login", data=login_body, headers={"Content-Type": "application/json"}, method="POST"), timeout=60) as response:
