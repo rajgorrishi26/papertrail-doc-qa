@@ -68,9 +68,10 @@ Runs AFTER M6 and BEFORE M7, so the evaluation suite is written with tokens from
 - Maps to: 07 screens 3–4, NFR1.
 
 ## M7 — Corpus + evaluation suite (auth is LIVE at this point — all suite calls use tokens)
-- [ ] 5–15 documents uploaded across EDGAR + PubTabNet + DocVQA; all reach ready/partial with reasons logged.
-- [ ] 12 eval questions seeded with ground-truth `expected_facts` read manually from the PDFs.
-- [ ] Suite green: A 3/3, B 3/3, C 3/3, D 3/3 (traps mandatory).
+- [x] 5–15 documents uploaded across EDGAR + PubTabNet + DocVQA; all reach ready/partial with reasons logged.
+- [x] 12 eval questions seeded with ground-truth `expected_facts` read manually from the PDFs (bank: backend/eval/questions.json — q12 corrected to "Maria Santos", q4 "36.6").
+- [x] Suite runnable IN-APP (M6/M7 integration): the admin Run button executes the bank through the REAL ask flow (admin-gated + confirm-first — ~12 model requests) and persists every graded row to `eval_runs` (sp_eval_runs_import / eval_service). The offline runner (eval_runner.py) keeps its Excel artifact AND posts the same rows to the Eval screen.
+- [ ] Suite green: A 3/3, B 3/3, C 3/3, D 3/3 (traps mandatory) — pending the live re-run after the eval-tuning fixes (SQL-gen max_tokens 8000, router signals).
 - Maps to: 08, Deliverable 3.
 
 ## M8 — Documentation & polish
