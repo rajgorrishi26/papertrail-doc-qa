@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     CHAT_MODEL: str = ""            # chat + vision (answers, figure captions)
     EMBEDDING_MODEL: str = ""       # embeddings for meaning search
     RERANK_MODEL: str = ""          # re-ranks retrieval candidates
-    EMBED_DIM: int = 1536           # must match the embedding model's output size
+    EMBED_DIM: int = 2048           # must match the embedding model's output AND vector(2048) (V4)
 
     # --- TEMPORARY test chat provider (Z.ai GLM) — remove when the OpenRouter
     # --- budget resets; revert = delete the ZAI_* config + set CHAT_PROVIDER
